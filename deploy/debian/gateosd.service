@@ -1,0 +1,13 @@
+[Unit]
+Description=GateOS Firewall Control Plane Daemon
+After=network-pre.target systemd-networkd.service
+Wants=systemd-networkd.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/gateosd -config /var/lib/gateos/config.json -runtime /run/gateos -feeds /var/lib/gateos/feeds -listen :8443
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

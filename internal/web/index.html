@@ -1,0 +1,1729 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GateOS — Firewall Console</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Crect width='24' height='24' rx='5' fill='%23161b22'/%3E%3Cpath d='M12 3.5L5.5 6.3V11.3C5.5 15.5 8.3 19.2 12 20.2C15.7 19.2 18.5 15.5 18.5 11.3V6.3L12 3.5Z' stroke='%2360a5fa' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M9.5 12H14.5M12 9.5V14.5' stroke='%2360a5fa' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <style>
+    :root {
+      --sidebar-bg: #161b22;
+      --sidebar-hover: #21262d;
+      --sidebar-text: #e6edf3;
+      --sidebar-muted: #9ca3af;
+      --canvas: #f4f6f8;
+      --surface: #ffffff;
+      --border: #d0d7de;
+      --ink: #111827;
+      --ink-muted: #4b5563;
+      --accent: #1d4ed8;
+      --accent-hover: #1e40af;
+      --ok-bg: #dcfce7;
+      --ok-ink: #166534;
+      --drop-bg: #fee2e2;
+      --drop-ink: #991b1b;
+      --warn-bg: #fef3c7;
+      --warn-border: #d97706;
+      --warn-ink: #92400e;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--canvas);
+      color: var(--ink);
+      line-height: 1.5;
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    .app {
+      display: flex;
+      min-height: 100vh;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      width: 248px;
+      flex-shrink: 0;
+      background: var(--sidebar-bg);
+      color: var(--sidebar-text);
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid #0d1117;
+    }
+
+    .sidebar-header {
+      padding: 18px 20px;
+      border-bottom: 1px solid #262c36;
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      color: #ffffff;
+    }
+    .brand svg { flex-shrink: 0; }
+    .summary-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+    .summary-item {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px 16px;
+    }
+    .summary-label {
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--ink-muted);
+    }
+    .summary-value {
+      margin-top: 6px;
+      font-size: 20px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .host-tag {
+      font-size: 12px;
+      color: var(--sidebar-muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .nav-group {
+      padding: 14px 12px 6px;
+    }
+
+    .nav-label {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--sidebar-muted);
+      padding: 0 10px 6px;
+    }
+
+    .nav-btn {
+      width: 100%;
+      text-align: left;
+      background: transparent;
+      color: var(--sidebar-text);
+      border: none;
+      border-left: 3px solid transparent;
+      padding: 10px 12px;
+      border-radius: 4px;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      display: block;
+      margin-bottom: 2px;
+    }
+
+    .nav-btn:hover {
+      background: var(--sidebar-hover);
+    }
+
+    .nav-btn.active {
+      background: var(--sidebar-hover);
+      border-left-color: #60a5fa;
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    .sidebar-footer {
+      margin-top: auto;
+      padding: 16px 20px;
+      border-top: 1px solid #262c36;
+      font-size: 12px;
+      color: var(--sidebar-muted);
+    }
+
+    /* Main area */
+    .main-col {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .topbar-left {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .menu-toggle {
+      display: none;
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      padding: 8px 12px;
+      min-height: 44px;
+      border-radius: 6px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .page-title {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 600;
+    }
+
+    button.primary {
+      background: var(--accent);
+      color: #ffffff;
+      border: 1px solid var(--accent);
+      padding: 9px 16px;
+      min-height: 40px;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button.primary:hover { background: var(--accent-hover); }
+
+    button.secondary {
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      min-height: 40px;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    button.danger {
+      background: var(--drop-ink);
+      color: #ffffff;
+      border: 1px solid var(--drop-ink);
+      padding: 8px 14px;
+      min-height: 40px;
+      border-radius: 6px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .banner {
+      display: none;
+      padding: 12px 24px;
+      background: var(--warn-bg);
+      color: var(--warn-ink);
+      border-bottom: 1px solid var(--warn-border);
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+
+    .banner.active { display: flex; }
+
+    .banner-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    main {
+      padding: 24px;
+      max-width: 1360px;
+      width: 100%;
+    }
+
+    .dash-grid {
+      display: grid;
+      grid-template-columns: 1.55fr 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+
+    @media (max-width: 1024px) {
+      .dash-grid { grid-template-columns: 1fr; }
+    }
+
+    .zone-flow {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: 14px 16px;
+      background: #f9fafb;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      margin-bottom: 16px;
+    }
+
+    .zone-node {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .zone-node strong { font-size: 13px; }
+    .zone-node span { font-size: 12px; color: var(--ink-muted); }
+
+    .zone-arrow {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--accent);
+      padding: 4px 10px;
+      background: #eef2ff;
+      border-radius: 4px;
+    }
+
+    .kv-list {
+      display: grid;
+      gap: 10px;
+    }
+
+    .kv-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+    }
+
+    .kv-row:last-child { border-bottom: none; padding-bottom: 0; }
+    .kv-key { color: var(--ink-muted); font-weight: 500; }
+    .kv-val { font-weight: 600; color: var(--ink); }
+
+    .btn-sidebar {
+      margin-top: 10px;
+      width: 100%;
+      background: #21262d;
+      color: #e6edf3;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      padding: 7px 10px;
+      min-height: 36px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-sidebar:hover { background: #30363d; }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 20px;
+      margin-bottom: 20px;
+    }
+
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 14px;
+    }
+
+    .panel h2 {
+      margin: 0;
+      font-size: 16px;
+      font-weight: 600;
+    }
+
+    .panel-desc {
+      margin: 4px 0 0;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 14px;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 10px 10px;
+      border-bottom: 1px solid var(--border);
+      white-space: nowrap;
+    }
+
+    th {
+      color: var(--ink-muted);
+      font-weight: 600;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      background: #f9fafb;
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 600;
+      background: #eef2ff;
+      color: #1e40af;
+    }
+
+    .badge.ok { background: var(--ok-bg); color: var(--ok-ink); }
+    .badge.drop { background: var(--drop-bg); color: var(--drop-ink); }
+    .badge.neutral { background: #f3f4f6; color: #374151; }
+
+    .form-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 16px;
+      padding-top: 16px;
+      border-top: 1px solid var(--border);
+      align-items: center;
+    }
+
+    input, select, textarea {
+      background: var(--surface);
+      color: var(--ink);
+      border: 1px solid var(--border);
+      padding: 8px 10px;
+      min-height: 40px;
+      border-radius: 6px;
+      font-size: 14px;
+      font-family: inherit;
+    }
+
+    textarea {
+      width: 100%;
+      min-height: 84px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+    }
+
+    .check-list {
+      display: grid;
+      gap: 12px;
+      margin: 12px 0;
+    }
+
+    .check-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 12px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .check-item input[type="checkbox"] {
+      min-height: 20px;
+      width: 18px;
+      height: 18px;
+      margin-top: 2px;
+    }
+
+    .check-title { font-weight: 600; font-size: 14px; }
+    .check-sub { font-size: 13px; color: var(--ink-muted); }
+
+    pre {
+      background: #0d1117;
+      color: #e6edf3;
+      padding: 14px;
+      border-radius: 6px;
+      overflow-x: auto;
+      font-size: 12px;
+      line-height: 1.5;
+      margin: 0;
+    }
+
+    .empty-state {
+      padding: 20px;
+      text-align: center;
+      color: var(--ink-muted);
+      font-size: 14px;
+    }
+
+    .status-msg {
+      margin-top: 10px;
+      font-size: 13px;
+      color: var(--ink-muted);
+    }
+
+    .status-msg.error { color: var(--drop-ink); font-weight: 600; }
+
+    .tab { display: none; }
+    .tab.active { display: block; }
+
+    .backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.45);
+      z-index: 20;
+    }
+
+    .login-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: var(--canvas);
+      z-index: 50;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .login-overlay.active { display: flex; }
+    .login-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 28px;
+      width: 100%;
+      max-width: 380px;
+    }
+    .login-card h1 { margin: 0 0 6px; font-size: 20px; }
+    .login-sub { margin: 0 0 18px; font-size: 13px; color: var(--ink-muted); }
+    .login-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
+    .login-field label { font-size: 13px; font-weight: 600; }
+
+    @media (max-width: 820px) {
+      .sidebar {
+        position: fixed;
+        top: 0;
+        bottom: 0;
+        left: 0;
+        z-index: 30;
+        transform: translateX(-100%);
+        transition: transform 0.18s ease-out;
+      }
+      .sidebar.open { transform: translateX(0); }
+      .backdrop.open { display: block; }
+      .menu-toggle { display: inline-flex; align-items: center; }
+      .topbar { padding: 12px 16px; }
+      main { padding: 16px; }
+      button.primary, button.secondary, button.danger, input, select {
+        min-height: 44px;
+      }
+      .form-grid input, .form-grid select, .form-grid button {
+        width: 100%;
+        min-width: 0 !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="loginOverlay" class="login-overlay" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
+    <form class="login-card" onsubmit="submitLogin(event)">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M12 2L4 5.5V11.5C4 16.5 7.4 20.9 12 22C16.6 20.9 20 16.5 20 11.5V5.5L12 2Z" stroke="#1d4ed8" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M9 12H15M12 9V15" stroke="#1d4ed8" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <h1 id="loginTitle" style="margin:0;">GateOS Sign In</h1>
+      </div>
+      <p id="loginSubtitle" class="login-sub">Sign in with your system administrator account.</p>
+      <div class="login-field">
+        <label for="loginUser">Username</label>
+        <input id="loginUser" autocomplete="username" required />
+      </div>
+      <div class="login-field">
+        <label for="loginPass">Password</label>
+        <input id="loginPass" type="password" autocomplete="current-password" required />
+      </div>
+      <button type="submit" class="primary" style="width:100%;">Sign In</button>
+      <div id="loginError" class="status-msg error"></div>
+    </form>
+  </div>
+
+  <div id="backdrop" class="backdrop" onclick="toggleSidebar(false)"></div>
+
+  <div class="app">
+    <aside id="sidebar" class="sidebar" aria-label="Primary Navigation">
+      <div class="sidebar-header">
+        <span class="brand">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M12 2L4 5.5V11.5C4 16.5 7.4 20.9 12 22C16.6 20.9 20 16.5 20 11.5V5.5L12 2Z" stroke="#60a5fa" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M9 12H15M12 9V15" stroke="#60a5fa" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+          GateOS
+        </span>
+        <span id="hostTag" class="host-tag">loading</span>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-label">Overview</div>
+        <button class="nav-btn active" onclick="showTab('dashboard', 'Dashboard', this)">Dashboard</button>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-label">Network</div>
+        <button class="nav-btn" onclick="showTab('interfaces', 'Interfaces & VLAN', this)">Interfaces &amp; VLAN</button>
+        <button class="nav-btn" onclick="showTab('dhcp', 'DHCP Server', this)">DHCP Server</button>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-label">Security</div>
+        <button class="nav-btn" onclick="showTab('policies', 'Firewall Policies', this)">Firewall Policies</button>
+        <button class="nav-btn" onclick="showTab('nat', 'NAT & Port Forward', this)">NAT &amp; Port Forward</button>
+        <button class="nav-btn" onclick="showTab('vpn', 'VPN (WireGuard)', this)">VPN (WireGuard)</button>
+        <button class="nav-btn" onclick="showTab('threat', 'Threat & DNS Filter', this)">Threat &amp; DNS Filter</button>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-label">System</div>
+        <button class="nav-btn" onclick="showTab('monitor', 'Live Monitor', this)">Live Monitor</button>
+        <button class="nav-btn" onclick="showTab('system', 'System, Time & SNMP', this)">System &amp; SNMP</button>
+        <button class="nav-btn" onclick="showTab('preview', 'Config Preview', this)">Config Preview</button>
+      </div>
+
+      <div class="sidebar-footer">
+        <div id="userTag">Signed in</div>
+        <button class="btn-sidebar" onclick="logout()">Sign Out</button>
+      </div>
+    </aside>
+
+    <div class="main-col">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="menu-toggle" onclick="toggleSidebar(true)" aria-label="Open navigation menu">Menu</button>
+          <h1 id="pageTitle" class="page-title">Dashboard</h1>
+        </div>
+        <button class="primary" onclick="applyConfig()">Apply Changes</button>
+      </header>
+
+      <div id="rollbackBanner" class="banner" role="status" aria-live="polite">
+        <div>
+          <strong>Configuration applied.</strong>
+          Confirm within <span id="countdown">60</span>s or GateOS will automatically roll back.
+        </div>
+        <div class="banner-actions">
+          <button class="primary" onclick="confirmConfig()">Confirm</button>
+          <button class="danger" onclick="rollbackConfig()">Rollback Now</button>
+        </div>
+      </div>
+
+      <main>
+        <section id="tab-dashboard" class="tab active">
+          <div class="summary-grid">
+            <div class="summary-item">
+              <div class="summary-label">Interfaces</div>
+              <div id="dashIfaces" class="summary-value">-</div>
+            </div>
+            <div class="summary-item">
+              <div class="summary-label">Firewall Policies</div>
+              <div id="dashPolicies" class="summary-value">-</div>
+            </div>
+            <div class="summary-item">
+              <div class="summary-label">Threat Filter</div>
+              <div id="dashThreat" class="summary-value">-</div>
+            </div>
+            <div class="summary-item">
+              <div class="summary-label">WireGuard VPN</div>
+              <div id="dashVPN" class="summary-value">-</div>
+            </div>
+          </div>
+
+          <div class="dash-grid">
+            <div class="panel">
+              <div class="panel-header">
+                <div>
+                  <h2>Traffic Path &amp; Port Summary</h2>
+                  <p class="panel-desc">Active zone routing and interface assignments.</p>
+                </div>
+                <button class="secondary" onclick="loadConfig()">Refresh</button>
+              </div>
+              <div id="dashZoneFlow" class="zone-flow"></div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Port</th><th>Zone</th><th>Mode</th><th>IP / CIDR</th></tr>
+                  </thead>
+                  <tbody id="dashPortRows">
+                    <tr><td colspan="4" class="empty-state">Loading...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div>
+              <div class="panel">
+                <div class="panel-header">
+                  <div>
+                    <h2>Security &amp; System Posture</h2>
+                    <p class="panel-desc">Live appliance state from gateosd.</p>
+                  </div>
+                </div>
+                <div id="dashPosture" class="kv-list">
+                  <div class="kv-row"><span class="kv-key">Status</span><span class="kv-val">Loading...</span></div>
+                </div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-header">
+                  <div>
+                    <h2>Quick Actions</h2>
+                    <p class="panel-desc">Common operational tasks.</p>
+                  </div>
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                  <button class="secondary" onclick="exportConfigJSON()">Export config.json</button>
+                  <button class="secondary" onclick="quickGo('threat', 'Threat & DNS Filter')">Configure Threat Filter</button>
+                  <button class="secondary" onclick="quickGo('vpn', 'VPN (WireGuard)')">Provision VPN Client</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-interfaces" class="tab">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Physical &amp; Logical Interfaces</h2>
+                <p class="panel-desc">Ports are bound to physical NICs by MAC address and grouped into security zones.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Port</th><th>OS / Driver</th><th>MAC Address</th><th>Zone</th><th>Mode</th><th>IP / CIDR</th><th>Action</th></tr>
+                </thead>
+                <tbody id="ifaceRows">
+                  <tr><td colspan="7" class="empty-state">Loading interfaces...</td></tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div id="editIfaceBox" style="display:none;" class="form-grid">
+              <strong id="editIfaceLabel">Edit</strong>
+              <select id="eZone" aria-label="Edit zone"><option value="WAN">WAN</option><option value="LAN">LAN</option><option value="DMZ">DMZ</option></select>
+              <select id="eMode" aria-label="Edit mode"><option value="dhcp">dhcp</option><option value="static">static</option><option value="pppoe">pppoe</option><option value="disabled">disabled</option></select>
+              <input id="eIP" placeholder="IP / CIDR (e.g. 10.10.1.1/24)" aria-label="Edit IP CIDR" />
+              <input id="eGW" placeholder="Gateway (optional)" aria-label="Edit Gateway" />
+              <button class="primary" onclick="saveInterfaceEdit()">Save Interface</button>
+              <button class="secondary" onclick="cancelInterfaceEdit()">Cancel</button>
+            </div>
+            <div id="ifaceStatus" class="status-msg"></div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Add VLAN (802.1Q)</h2>
+                <p class="panel-desc">Create a tagged sub-interface on top of a physical port for trunking.</p>
+              </div>
+            </div>
+            <div class="form-grid" style="border-top:none;margin-top:0;padding-top:0;">
+              <select id="vParent" aria-label="Parent port"></select>
+              <input id="vID" type="number" min="1" max="4094" placeholder="VLAN ID (1-4094)" aria-label="VLAN ID" />
+              <select id="vZone" aria-label="VLAN zone"><option value="LAN">LAN</option><option value="DMZ">DMZ</option><option value="WAN">WAN</option></select>
+              <select id="vMode" aria-label="VLAN mode"><option value="static">static</option><option value="dhcp">dhcp</option></select>
+              <input id="vIP" placeholder="IP / CIDR (e.g. 10.10.20.1/24)" aria-label="VLAN IP CIDR" />
+              <button class="primary" onclick="createVLAN()">Create VLAN</button>
+            </div>
+            <div id="vlanStatus" class="status-msg"></div>
+          </div>
+        </section>
+
+        <section id="tab-policies" class="tab">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Zone-Based Firewall Policies</h2>
+                <p class="panel-desc">Evaluated top-to-bottom by priority. Unmatched cross-zone traffic is dropped by default.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Priority</th><th>Name</th><th>From &rarr; To</th><th>Protocol</th><th>Action</th><th>NAT</th></tr>
+                </thead>
+                <tbody id="policyRows"></tbody>
+              </table>
+            </div>
+            <div class="form-grid">
+              <input id="pName" placeholder="Policy name (e.g. Allow LAN to DMZ)" aria-label="Policy name" />
+              <select id="pSrc" aria-label="Source zone"><option>LAN</option><option>WAN</option><option>DMZ</option></select>
+              <select id="pDst" aria-label="Destination zone"><option>WAN</option><option>LAN</option><option>DMZ</option></select>
+              <select id="pProto" aria-label="Protocol"><option value="any">any</option><option value="tcp">tcp</option><option value="udp">udp</option><option value="icmp">icmp</option></select>
+              <input id="pPorts" placeholder="Ports (e.g. 80,443)" aria-label="Ports" />
+              <select id="pAction" aria-label="Action"><option value="accept">accept</option><option value="drop">drop</option><option value="reject">reject</option></select>
+              <button class="primary" onclick="addPolicy()">Add Policy</button>
+            </div>
+            <div id="policyStatus" class="status-msg"></div>
+          </div>
+        </section>
+
+        <section id="tab-nat" class="tab">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Destination NAT (Port Forwarding)</h2>
+                <p class="panel-desc">Forward incoming WAN ports to internal hosts on LAN or DMZ.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>ID</th><th>Name</th><th>In Interface</th><th>Protocol</th><th>External Port</th><th>Target Host</th></tr>
+                </thead>
+                <tbody id="natRows"></tbody>
+              </table>
+            </div>
+            <div class="form-grid">
+              <input id="nName" placeholder="Rule name (e.g. Web Server)" aria-label="NAT rule name" />
+              <input id="nIn" value="port1" placeholder="In Interface" aria-label="Inbound interface" />
+              <select id="nProto" aria-label="NAT protocol"><option value="tcp">tcp</option><option value="udp">udp</option></select>
+              <input id="nExt" type="number" placeholder="Ext Port (443)" aria-label="External port" />
+              <input id="nIP" placeholder="Internal IP (10.10.1.50)" aria-label="Internal IP" />
+              <input id="nInt" type="number" placeholder="Int Port (8443)" aria-label="Internal port" />
+              <button class="primary" onclick="addNAT()">Add NAT Rule</button>
+            </div>
+            <div id="natStatus" class="status-msg"></div>
+          </div>
+        </section>
+
+        <section id="tab-dhcp" class="tab">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>DHCP Server Pools</h2>
+                <p class="panel-desc">Address ranges and DNS options served by dnsmasq on each LAN/VLAN interface.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Interface</th><th>Range</th><th>Lease</th><th>DNS Servers</th><th>Status</th></tr>
+                </thead>
+                <tbody id="dhcpRows"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-threat" class="tab">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Threat &amp; DNS Filtering</h2>
+                <p class="panel-desc">Blocks malware, phishing, and botnet C2 domains/IPs using open threat feeds (URLhaus, StevenBlack, Spamhaus DROP) compiled into dnsmasq and nftables sets.</p>
+              </div>
+            </div>
+            <div class="check-list">
+              <label class="check-item">
+                <input type="checkbox" id="tfEnabled" />
+                <div>
+                  <div class="check-title">Enable Threat &amp; DNS Filtering</div>
+                  <div class="check-sub">Master switch for DNS sinkholing and kernel nftables threat IP sets.</div>
+                </div>
+              </label>
+              <label class="check-item">
+                <input type="checkbox" id="tfMalware" />
+                <div>
+                  <div class="check-title">Block Malware Domains (DNS)</div>
+                  <div class="check-sub">Sinkholes known malware distribution domains via dnsmasq feed (URLhaus / StevenBlack).</div>
+                </div>
+              </label>
+              <label class="check-item">
+                <input type="checkbox" id="tfPhishing" />
+                <div>
+                  <div class="check-title">Block Phishing Domains (DNS)</div>
+                  <div class="check-sub">Blocks credential harvesting and phishing domains before connections are made.</div>
+                </div>
+              </label>
+              <label class="check-item">
+                <input type="checkbox" id="tfAds" />
+                <div>
+                  <div class="check-title">Block Ads &amp; Trackers (DNS)</div>
+                  <div class="check-sub">Network-wide ad and telemetry blocking (OISD / HaGeZi list).</div>
+                </div>
+              </label>
+              <label class="check-item">
+                <input type="checkbox" id="tfIP" />
+                <div>
+                  <div class="check-title">Kernel IP Threat Feed (nftables set)</div>
+                  <div class="check-sub">Drops packets to/from known botnet C2 &amp; hijacked IP ranges (Spamhaus DROP / Feodo Tracker).</div>
+                </div>
+              </label>
+            </div>
+            <div>
+              <label for="tfCustom" class="check-title">Custom Blocked Domains (one per line)</label>
+              <textarea id="tfCustom" placeholder="bad-domain.example&#10;tracker.example"></textarea>
+            </div>
+            <div class="form-grid">
+              <button class="primary" onclick="saveThreatFilter()">Save Filter Settings</button>
+              <span id="threatStatus" class="status-msg"></span>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Threat Feed Sync</h2>
+                <p class="panel-desc">Download and compile enabled upstream blocklists (URLhaus, Phishing Army, StevenBlack, Spamhaus DROP).</p>
+              </div>
+              <button class="secondary" onclick="updateFeedsNow()">Update Feeds Now</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Feed</th><th>Type</th><th>Entries</th><th>Last Updated</th><th>Status</th></tr>
+                </thead>
+                <tbody id="feedRows">
+                  <tr><td colspan="5" class="empty-state">No feeds synced yet. Click Update Feeds Now to fetch enabled lists.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div id="feedSyncMsg" class="status-msg"></div>
+          </div>
+        </section>
+
+        <section id="tab-vpn" class="tab">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>WireGuard VPN</h2>
+                <p class="panel-desc">High-speed kernel VPN tunnel (wg0). Automatically opens UDP listen port in nftables.</p>
+              </div>
+            </div>
+            <div class="check-list">
+              <label class="check-item">
+                <input type="checkbox" id="wgEnabled" />
+                <div>
+                  <div class="check-title">Enable WireGuard Interface (wg0)</div>
+                  <div class="check-sub">Allows encrypted site-to-site and remote client tunnels.</div>
+                </div>
+              </label>
+            </div>
+            <div class="form-grid" style="border-top:none;margin-top:0;padding-top:0;">
+              <input id="wgAddr" placeholder="Tunnel CIDR (10.20.0.1/24)" aria-label="WireGuard tunnel CIDR" />
+              <input id="wgPort" type="number" placeholder="Listen Port (51820)" aria-label="WireGuard listen port" />
+              <input id="wgPriv" placeholder="Private Key (base64)" aria-label="WireGuard private key" style="min-width:240px;" />
+              <button class="secondary" onclick="generateWGServerKey()">Generate Server Key</button>
+              <button class="primary" onclick="saveWireGuard()">Save WireGuard</button>
+            </div>
+            <div id="wgStatus" class="status-msg"></div>
+
+            <div class="table-wrap" style="margin-top:16px;">
+              <table>
+                <thead>
+                  <tr><th>Peer Name</th><th>Public Key</th><th>Allowed IPs</th></tr>
+                </thead>
+                <tbody id="wgPeerRows"></tbody>
+              </table>
+            </div>
+            <div class="form-grid">
+              <input id="wgpName" placeholder="Peer name (e.g. Laptop)" aria-label="Peer name" />
+              <input id="wgpPub" placeholder="Peer Public Key" aria-label="Peer public key" style="min-width:240px;" />
+              <input id="wgpAllowed" placeholder="Allowed IPs (e.g. 10.20.0.2/32)" aria-label="Peer allowed IPs" />
+              <button class="secondary" onclick="addWGPeer()">Add Peer</button>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>1-Click Client Provisioning (FortiClient-Style)</h2>
+                <p class="panel-desc">Generates a Curve25519 client keypair, registers the peer, and builds a ready-to-import WireGuard .conf file.</p>
+              </div>
+            </div>
+            <div class="form-grid" style="border-top:none;margin-top:0;padding-top:0;">
+              <input id="wgcName" placeholder="Client Name (e.g. laptop-budi)" aria-label="Client name" />
+              <input id="wgcEndpoint" placeholder="WAN IP / Domain (e.g. vpn.office.com)" aria-label="Server endpoint" />
+              <input id="wgcIP" placeholder="Tunnel IP (e.g. 10.20.0.2)" aria-label="Client tunnel IP" />
+              <select id="wgcMode" aria-label="Tunnel mode">
+                <option value="full">Full Tunnel (Internet + Threat Filter)</option>
+                <option value="split">Split Tunnel (LAN Only)</option>
+              </select>
+              <button class="primary" onclick="provisionWGClient()">Generate Client Config</button>
+            </div>
+            <div id="wgcOutputBox" style="display:none;margin-top:14px;">
+              <pre id="wgcConfPre"></pre>
+              <div class="form-grid" style="border-top:none;margin-top:10px;padding-top:0;">
+                <button class="secondary" onclick="downloadWGClientConf()">Download .conf</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-monitor" class="tab">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Appliance Telemetry &amp; Active Sessions</h2>
+                <p class="panel-desc">Live host metrics, kernel conntrack sessions, and interface counters.</p>
+              </div>
+              <button class="secondary" onclick="loadMonitor()">Refresh</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr><th>Platform</th><th>CPUs</th><th>Process Mem</th><th>Uptime</th><th>Active Conntrack</th></tr>
+                </thead>
+                <tbody id="monSummaryRow">
+                  <tr><td colspan="5" class="empty-state">Loading telemetry...</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="table-wrap" style="margin-top:16px;">
+              <table>
+                <thead>
+                  <tr><th>Interface</th><th>RX Bytes</th><th>TX Bytes</th></tr>
+                </thead>
+                <tbody id="monIfaceRows">
+                  <tr><td colspan="3" class="empty-state">Interface byte counters available on Linux (/proc/net/dev).</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-system" class="tab">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Hostname, Timezone &amp; NTP</h2>
+                <p class="panel-desc">System identity and clock synchronization via systemd-timesyncd.</p>
+              </div>
+            </div>
+            <div class="form-grid" style="border-top:none;margin-top:0;padding-top:0;">
+              <input id="sysHostname" placeholder="Hostname (gateos)" aria-label="Hostname" />
+              <select id="sysTZ" aria-label="Timezone">
+                <option value="Asia/Jakarta">Asia/Jakarta (WIB)</option>
+                <option value="Asia/Makassar">Asia/Makassar (WITA)</option>
+                <option value="Asia/Jayapura">Asia/Jayapura (WIT)</option>
+                <option value="UTC">UTC</option>
+              </select>
+              <input id="sysNTP" placeholder="NTP Servers (comma separated)" aria-label="NTP Servers" style="min-width:260px;" />
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>SNMP Monitoring Agent (snmpd)</h2>
+                <p class="panel-desc">Expose interface and system counters to Zabbix, PRTG, or Prometheus SNMP exporter.</p>
+              </div>
+            </div>
+            <div class="check-list">
+              <label class="check-item">
+                <input type="checkbox" id="snmpEnabled" />
+                <div>
+                  <div class="check-title">Enable SNMPv2c Read-Only Agent (UDP 161)</div>
+                  <div class="check-sub">Restricts polling to the allowed management subnet below.</div>
+                </div>
+              </label>
+            </div>
+            <div class="form-grid" style="border-top:none;margin-top:0;padding-top:0;">
+              <input id="snmpComm" placeholder="Community (gateos-ro)" aria-label="SNMP community" />
+              <input id="snmpLoc" placeholder="Location (Server Room)" aria-label="SNMP location" />
+              <input id="snmpCIDR" placeholder="Allowed CIDR (10.10.1.0/24)" aria-label="SNMP allowed CIDR" />
+              <button class="primary" onclick="saveSystemSettings()">Save System &amp; SNMP</button>
+            </div>
+            <div id="sysStatus" class="status-msg"></div>
+          </div>
+        </section>
+
+        <section id="tab-preview" class="tab">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Rendered nftables.conf</h2>
+                <p class="panel-desc">Generated atomically from your active GateOS configuration.</p>
+              </div>
+            </div>
+            <pre id="nftPreview">Loading preview...</pre>
+          </div>
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Rendered dnsmasq.conf</h2>
+                <p class="panel-desc">DHCP pools, static leases, and DNS blocklist includes.</p>
+              </div>
+            </div>
+            <pre id="dnsPreview">Loading preview...</pre>
+          </div>
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Rendered wg0.conf, snmpd.conf &amp; timesyncd.conf</h2>
+                <p class="panel-desc">VPN, monitoring, and time-sync daemon configurations.</p>
+              </div>
+            </div>
+            <pre id="sysPreview">Loading preview...</pre>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script>
+    let statusTimer = null;
+    let currentConfig = null;
+    let editingIfaceID = null;
+
+    function toggleSidebar(open) {
+      document.getElementById('sidebar').classList.toggle('open', open);
+      document.getElementById('backdrop').classList.toggle('open', open);
+    }
+
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') toggleSidebar(false);
+    });
+
+    function showTab(name, title, btn) {
+      document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
+      document.querySelectorAll('.nav-btn').forEach(el => el.classList.remove('active'));
+      document.getElementById('tab-' + name).classList.add('active');
+      btn.classList.add('active');
+      document.getElementById('pageTitle').textContent = title;
+      toggleSidebar(false);
+      if (name === 'preview') loadPreview();
+      if (name === 'threat') loadFeeds();
+      if (name === 'monitor') loadMonitor();
+    }
+
+    async function loadConfig() {
+      try {
+        const res = await fetch('/api/v1/config');
+        if (!res.ok) throw new Error('Failed to load configuration');
+        const cfg = await res.json();
+        currentConfig = cfg;
+        document.getElementById('hostTag').textContent = cfg.hostname || 'gateos';
+
+        const ifaces = cfg.interfaces || [];
+        document.getElementById('dashIfaces').textContent = `${ifaces.length} port(s)`;
+        document.getElementById('dashPolicies').textContent = `${(cfg.policies || []).length} rule(s)`;
+        document.getElementById('dashThreat').textContent = (cfg.threat_filter && cfg.threat_filter.enabled) ? 'Active' : 'Disabled';
+        document.getElementById('dashVPN').textContent = (cfg.wireguard && cfg.wireguard.enabled)
+          ? `Active (${(cfg.wireguard.peers || []).length} peers)`
+          : 'Disabled';
+        document.getElementById('dashPortRows').innerHTML = ifaces.length ? ifaces.map(i => `
+          <tr>
+            <td><strong>${i.id}</strong></td>
+            <td><span class="badge">${i.zone || 'unassigned'}</span></td>
+            <td>${i.mode}</td>
+            <td>${i.ip_cidr || '-'}</td>
+          </tr>
+        `).join('') : '<tr><td colspan="4" class="empty-state">No interfaces configured.</td></tr>';
+
+        const lanPorts = ifaces.filter(i => i.zone === 'LAN').map(i => i.id).join(', ') || 'none';
+        const wanPorts = ifaces.filter(i => i.zone === 'WAN').map(i => i.id).join(', ') || 'none';
+        document.getElementById('dashZoneFlow').innerHTML = `
+          <div class="zone-node"><strong>LAN Zone (${lanPorts})</strong><span>Trusted Internal</span></div>
+          <div class="zone-arrow">${(cfg.policies || []).filter(p => p.enabled).length} Policy + NAT</div>
+          <div class="zone-node"><strong>WAN Zone (${wanPorts})</strong><span>Default Deny Inbound</span></div>
+        `;
+
+        const tz = (cfg.system && cfg.system.timezone) ? cfg.system.timezone : 'UTC';
+        const snmpOn = cfg.system && cfg.system.snmp && cfg.system.snmp.enabled;
+        const tlsOn = window.location.protocol === 'https:';
+        document.getElementById('dashPosture').innerHTML = `
+          <div class="kv-row"><span class="kv-key">Hostname</span><span class="kv-val">${cfg.hostname || 'gateos'}</span></div>
+          <div class="kv-row"><span class="kv-key">Timezone</span><span class="kv-val">${tz}</span></div>
+          <div class="kv-row"><span class="kv-key">Web UI Transport</span><span class="kv-val"><span class="badge ${tlsOn ? 'ok' : 'drop'}">${tlsOn ? 'HTTPS (TLS)' : 'HTTP'}</span></span></div>
+          <div class="kv-row"><span class="kv-key">SNMP Agent</span><span class="kv-val">${snmpOn ? 'Enabled (UDP 161)' : 'Disabled'}</span></div>
+          <div class="kv-row"><span class="kv-key">NAT Port Forwards</span><span class="kv-val">${(cfg.nat_rules || []).length} rule(s)</span></div>
+        `;
+        document.getElementById('ifaceRows').innerHTML = ifaces.length ? ifaces.map(i => `
+          <tr>
+            <td><strong>${i.id}</strong>${i.vlan_id ? ' <span class="badge neutral">VLAN ' + i.vlan_id + '</span>' : ''}</td>
+            <td>${i.os_name || '-'} (${i.driver || 'n/a'})</td>
+            <td><code>${i.mac || (i.vlan_id ? 'virtual' : 'unbound')}</code></td>
+            <td><span class="badge">${i.zone || 'unassigned'}</span></td>
+            <td>${i.mode}</td>
+            <td>${i.ip_cidr || '-'}</td>
+            <td><button class="secondary" onclick="openEditInterface('${i.id}')">Edit</button></td>
+          </tr>
+        `).join('') : '<tr><td colspan="7" class="empty-state">No interfaces discovered.</td></tr>';
+
+        const physicalIfaces = ifaces.filter(i => !i.vlan_id);
+        document.getElementById('vParent').innerHTML = physicalIfaces.map(i =>
+          `<option value="${i.id}">${i.id}${i.os_name ? ' (' + i.os_name + ')' : ''}</option>`
+        ).join('');
+
+        const policies = cfg.policies || [];
+        document.getElementById('policyRows').innerHTML = policies.length ? policies.map(p => `
+          <tr>
+            <td>${p.priority}</td>
+            <td>${p.name}</td>
+            <td>${p.src_zone} &rarr; ${p.dst_zone}</td>
+            <td>${p.protocol}${(p.ports && p.ports.length) ? ' (' + p.ports.join(', ') + ')' : ''}</td>
+            <td><span class="badge ${p.action === 'accept' ? 'ok' : 'drop'}">${p.action.toUpperCase()}</span></td>
+            <td>${p.nat ? 'Masquerade' : '-'}</td>
+          </tr>
+        `).join('') : '<tr><td colspan="6" class="empty-state">No firewall policies configured.</td></tr>';
+
+        const nats = cfg.nat_rules || [];
+        document.getElementById('natRows').innerHTML = nats.length ? nats.map(n => `
+          <tr>
+            <td>${n.id}</td>
+            <td>${n.name}</td>
+            <td>${n.in_interface}</td>
+            <td>${n.protocol}</td>
+            <td>${n.ext_port}</td>
+            <td>${n.int_ip}:${n.int_port}</td>
+          </tr>
+        `).join('') : '<tr><td colspan="6" class="empty-state">No NAT port-forwarding rules configured yet.</td></tr>';
+
+        const pools = cfg.dhcp_pools || [];
+        document.getElementById('dhcpRows').innerHTML = pools.length ? pools.map(d => `
+          <tr>
+            <td>${d.interface_id}</td>
+            <td>${d.range_start} - ${d.range_end}</td>
+            <td>${d.lease_time}</td>
+            <td>${(d.dns_servers || []).join(', ') || '-'}</td>
+            <td><span class="badge ${d.enabled ? 'ok' : 'neutral'}">${d.enabled ? 'ENABLED' : 'DISABLED'}</span></td>
+          </tr>
+        `).join('') : '<tr><td colspan="5" class="empty-state">No DHCP pools configured.</td></tr>';
+
+        const tf = cfg.threat_filter || {};
+        document.getElementById('tfEnabled').checked = !!tf.enabled;
+        document.getElementById('tfMalware').checked = !!tf.block_malware;
+        document.getElementById('tfPhishing').checked = !!tf.block_phishing;
+        document.getElementById('tfAds').checked = !!tf.block_ads;
+        document.getElementById('tfIP').checked = !!tf.ip_threat_feed;
+        document.getElementById('tfCustom').value = (tf.custom_blocked || []).join('\n');
+
+        const sys = cfg.system || {};
+        document.getElementById('sysHostname').value = cfg.hostname || 'gateos';
+        document.getElementById('sysTZ').value = sys.timezone || 'Asia/Jakarta';
+        document.getElementById('sysNTP').value = (sys.ntp_servers || []).join(', ');
+        const snmp = sys.snmp || {};
+        document.getElementById('snmpEnabled').checked = !!snmp.enabled;
+        document.getElementById('snmpComm').value = snmp.community || 'gateos-ro';
+        document.getElementById('snmpLoc').value = snmp.location || '';
+        document.getElementById('snmpCIDR').value = snmp.allowed_cidr || '10.10.1.0/24';
+
+        const wg = cfg.wireguard || {};
+        document.getElementById('wgEnabled').checked = !!wg.enabled;
+        document.getElementById('wgAddr').value = wg.address_cidr || '10.20.0.1/24';
+        document.getElementById('wgPort').value = wg.listen_port || 51820;
+        document.getElementById('wgPriv').value = wg.private_key || '';
+        const peers = wg.peers || [];
+        document.getElementById('wgPeerRows').innerHTML = peers.length ? peers.map(p => `
+          <tr><td><strong>${p.name}</strong></td><td><code>${p.public_key}</code></td><td>${p.allowed_ips}</td></tr>
+        `).join('') : '<tr><td colspan="3" class="empty-state">No WireGuard peers configured.</td></tr>';
+      } catch (err) {
+        document.getElementById('ifaceRows').innerHTML = `<tr><td colspan="7" class="empty-state">${err.message}</td></tr>`;
+      }
+    }
+
+    function quickGo(tabName, title) {
+      const btn = Array.from(document.querySelectorAll('.nav-btn')).find(b => b.getAttribute('onclick')?.includes(`'${tabName}'`));
+      if (btn) showTab(tabName, title, btn);
+    }
+
+    function exportConfigJSON() {
+      if (!currentConfig) return;
+      const blob = new Blob([JSON.stringify(currentConfig, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${currentConfig.hostname || 'gateos'}-config.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    function openEditInterface(id) {
+      if (!currentConfig) return;
+      const iface = (currentConfig.interfaces || []).find(i => i.id === id);
+      if (!iface) return;
+      editingIfaceID = id;
+      document.getElementById('editIfaceLabel').textContent = 'Editing ' + id;
+      document.getElementById('eZone').value = iface.zone || 'LAN';
+      document.getElementById('eMode').value = iface.mode || 'static';
+      document.getElementById('eIP').value = iface.ip_cidr || '';
+      document.getElementById('eGW').value = iface.gateway || '';
+      document.getElementById('editIfaceBox').style.display = 'flex';
+      document.getElementById('ifaceStatus').textContent = '';
+    }
+
+    function cancelInterfaceEdit() {
+      editingIfaceID = null;
+      document.getElementById('editIfaceBox').style.display = 'none';
+    }
+
+    async function saveInterfaceEdit() {
+      if (!editingIfaceID) return;
+      const statusEl = document.getElementById('ifaceStatus');
+      statusEl.className = 'status-msg';
+      const res = await fetch('/api/v1/interfaces/' + encodeURIComponent(editingIfaceID), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          zone: document.getElementById('eZone').value,
+          mode: document.getElementById('eMode').value,
+          ip_cidr: document.getElementById('eIP').value.trim(),
+          gateway: document.getElementById('eGW').value.trim()
+        })
+      });
+      if (!res.ok) {
+        statusEl.className = 'status-msg error';
+        statusEl.textContent = 'Failed to update interface.';
+        return;
+      }
+      statusEl.textContent = `Updated ${editingIfaceID}. Click Apply Changes to activate.`;
+      cancelInterfaceEdit();
+      await loadConfig();
+    }
+
+    async function createVLAN() {
+      const statusEl = document.getElementById('vlanStatus');
+      statusEl.className = 'status-msg';
+      const vlanID = parseInt(document.getElementById('vID').value, 10);
+      if (!vlanID || vlanID < 1 || vlanID > 4094) {
+        statusEl.className = 'status-msg error';
+        statusEl.textContent = 'VLAN ID must be between 1 and 4094.';
+        return;
+      }
+      const res = await fetch('/api/v1/interfaces/vlan', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          parent_id: document.getElementById('vParent').value,
+          vlan_id: vlanID,
+          zone: document.getElementById('vZone').value,
+          mode: document.getElementById('vMode').value,
+          ip_cidr: document.getElementById('vIP').value.trim()
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        statusEl.className = 'status-msg error';
+        statusEl.textContent = data.error || 'Failed to create VLAN.';
+        return;
+      }
+      statusEl.textContent = `Created ${data.id}. Click Apply Changes to activate.`;
+      document.getElementById('vID').value = '';
+      document.getElementById('vIP').value = '';
+      await loadConfig();
+    }
+
+    async function loadPreview() {
+      document.getElementById('nftPreview').textContent = 'Rendering...';
+      const res = await fetch('/api/v1/config/render', { method: 'POST' });
+      const data = await res.json();
+      document.getElementById('nftPreview').textContent = data.nftables_conf || data.error;
+      document.getElementById('dnsPreview').textContent = data.dnsmasq_conf || '';
+      document.getElementById('sysPreview').textContent =
+        `# --- wg0.conf ---\n${data.wireguard_conf || ''}\n# --- snmpd.conf ---\n${data.snmpd_conf || ''}\n# --- timesyncd.conf ---\n${data.timesyncd_conf || ''}`;
+    }
+
+    async function addPolicy() {
+      const statusEl = document.getElementById('policyStatus');
+      statusEl.className = 'status-msg';
+      const portsRaw = document.getElementById('pPorts').value.trim();
+      const ports = portsRaw ? portsRaw.split(',').map(x => parseInt(x.trim(), 10)).filter(Boolean) : [];
+      const res = await fetch('/api/v1/policies', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: document.getElementById('pName').value || 'Custom Policy',
+          enabled: true,
+          src_zone: document.getElementById('pSrc').value,
+          dst_zone: document.getElementById('pDst').value,
+          src_addr: 'any',
+          dst_addr: 'any',
+          protocol: document.getElementById('pProto').value,
+          ports,
+          action: document.getElementById('pAction').value,
+          nat: document.getElementById('pDst').value === 'WAN'
+        })
+      });
+      if (!res.ok) {
+        statusEl.className = 'status-msg error';
+        statusEl.textContent = 'Failed to add policy.';
+        return;
+      }
+      statusEl.textContent = 'Policy saved. Click Apply Changes to activate.';
+      document.getElementById('pName').value = '';
+      document.getElementById('pPorts').value = '';
+      await loadConfig();
+    }
+
+    async function addNAT() {
+      const statusEl = document.getElementById('natStatus');
+      statusEl.className = 'status-msg';
+      const extPort = parseInt(document.getElementById('nExt').value, 10);
+      const intPort = parseInt(document.getElementById('nInt').value, 10);
+      const intIP = document.getElementById('nIP').value.trim();
+      if (!extPort || !intPort || !intIP) {
+        statusEl.className = 'status-msg error';
+        statusEl.textContent = 'External port, internal IP, and internal port are required.';
+        return;
+      }
+      const res = await fetch('/api/v1/nat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: document.getElementById('nName').value || 'Port Forward',
+          enabled: true,
+          in_interface: document.getElementById('nIn').value,
+          protocol: document.getElementById('nProto').value,
+          ext_port: extPort,
+          int_ip: intIP,
+          int_port: intPort
+        })
+      });
+      if (!res.ok) {
+        statusEl.className = 'status-msg error';
+        statusEl.textContent = 'Failed to add NAT rule.';
+        return;
+      }
+      statusEl.textContent = 'NAT rule saved. Click Apply Changes to activate.';
+      document.getElementById('nName').value = '';
+      await loadConfig();
+    }
+
+    async function saveThreatFilter() {
+      const statusEl = document.getElementById('threatStatus');
+      statusEl.className = 'status-msg';
+      const custom = document.getElementById('tfCustom').value
+        .split('\n')
+        .map(s => s.trim())
+        .filter(Boolean);
+
+      const res = await fetch('/api/v1/security/filter', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          enabled: document.getElementById('tfEnabled').checked,
+          block_malware: document.getElementById('tfMalware').checked,
+          block_phishing: document.getElementById('tfPhishing').checked,
+          block_ads: document.getElementById('tfAds').checked,
+          ip_threat_feed: document.getElementById('tfIP').checked,
+          custom_blocked: custom
+        })
+      });
+      if (!res.ok) {
+        statusEl.className = 'status-msg error';
+        statusEl.textContent = 'Failed to save filter settings.';
+        return;
+      }
+      statusEl.textContent = 'Filter settings saved. Click Apply Changes to activate.';
+    }
+
+    function renderFeedRows(feeds) {
+      const tbody = document.getElementById('feedRows');
+      if (!feeds || !feeds.length) {
+        tbody.innerHTML = '<tr><td colspan="5" class="empty-state">No feeds synced yet. Click Update Feeds Now to fetch enabled lists.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = feeds.map(f => `
+        <tr>
+          <td><strong>${f.id}</strong></td>
+          <td>${f.kind}</td>
+          <td>${f.entries}</td>
+          <td>${f.last_updated || '-'}</td>
+          <td><span class="badge ${f.error ? 'drop' : 'ok'}">${f.error ? 'ERROR: ' + f.error : 'SYNCED'}</span></td>
+        </tr>
+      `).join('');
+    }
+
+    async function loadFeeds() {
+      const res = await fetch('/api/v1/security/feeds');
+      if (res.ok) {
+        const data = await res.json();
+        renderFeedRows(data.feeds);
+      }
+    }
+
+    async function updateFeedsNow() {
+      const msgEl = document.getElementById('feedSyncMsg');
+      msgEl.className = 'status-msg';
+      msgEl.textContent = 'Downloading and compiling enabled feeds...';
+      const res = await fetch('/api/v1/security/feeds/update', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) {
+        msgEl.className = 'status-msg error';
+        msgEl.textContent = data.error || 'Feed update failed.';
+        return;
+      }
+      renderFeedRows(data.feeds);
+      msgEl.textContent = 'Feed sync completed.';
+    }
+
+    async function applyConfig() {
+      const res = await fetch('/api/v1/config/apply', { method: 'POST' });
+      const st = await res.json();
+      updateBanner(st);
+    }
+
+    async function confirmConfig() {
+      const res = await fetch('/api/v1/config/confirm', { method: 'POST' });
+      const st = await res.json();
+      updateBanner(st);
+    }
+
+    async function rollbackConfig() {
+      const res = await fetch('/api/v1/config/rollback', { method: 'POST' });
+      const st = await res.json();
+      updateBanner(st);
+      await loadConfig();
+    }
+
+    async function pollStatus() {
+      const res = await fetch('/api/v1/config/status');
+      const st = await res.json();
+      updateBanner(st);
+    }
+
+    function updateBanner(st) {
+      const banner = document.getElementById('rollbackBanner');
+      if (st.pending_confirm) {
+        banner.classList.add('active');
+        document.getElementById('countdown').textContent = st.remaining_sec;
+        if (!statusTimer) statusTimer = setInterval(pollStatus, 1000);
+      } else {
+        banner.classList.remove('active');
+        if (statusTimer) { clearInterval(statusTimer); statusTimer = null; }
+      }
+    }
+
+    let lastClientConf = '';
+    let lastClientName = 'gateos-client';
+
+    async function generateWGServerKey() {
+      const statusEl = document.getElementById('wgStatus');
+      const res = await fetch('/api/v1/vpn/wireguard/keygen', { method: 'POST' });
+      const data = await res.json();
+      if (res.ok) {
+        document.getElementById('wgPriv').value = data.private_key;
+        statusEl.className = 'status-msg';
+        statusEl.textContent = `Generated server keypair (Public: ${data.public_key}).`;
+      }
+    }
+
+    async function provisionWGClient() {
+      const statusEl = document.getElementById('wgStatus');
+      statusEl.className = 'status-msg';
+      const name = document.getElementById('wgcName').value.trim();
+      const clientIP = document.getElementById('wgcIP').value.trim();
+      if (!name || !clientIP) {
+        statusEl.className = 'status-msg error';
+        statusEl.textContent = 'Client name and tunnel IP are required.';
+        return;
+      }
+      const res = await fetch('/api/v1/vpn/wireguard/client', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          endpoint: document.getElementById('wgcEndpoint').value.trim(),
+          client_ip: clientIP,
+          tunnel_mode: document.getElementById('wgcMode').value
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        statusEl.className = 'status-msg error';
+        statusEl.textContent = data.error || 'Failed to provision client.';
+        return;
+      }
+      lastClientConf = data.client_conf;
+      lastClientName = name;
+      document.getElementById('wgcConfPre').textContent = lastClientConf;
+      document.getElementById('wgcOutputBox').style.display = 'block';
+      statusEl.textContent = `Provisioned peer ${name}. Click Apply Changes to activate on wg0.`;
+      await loadConfig();
+    }
+
+    function downloadWGClientConf() {
+      if (!lastClientConf) return;
+      const blob = new Blob([lastClientConf], { type: 'text/plain' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${lastClientName}.conf`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    async function loadMonitor() {
+      const res = await fetch('/api/v1/monitor/overview');
+      if (!res.ok) return;
+      const m = await res.json();
+      document.getElementById('monSummaryRow').innerHTML = `
+        <tr>
+          <td>${m.os}/${m.arch}</td>
+          <td>${m.cpus}</td>
+          <td>${m.mem_alloc_mb} MB</td>
+          <td>${m.uptime_sec}s</td>
+          <td>${m.active_conntrack >= 0 ? m.active_conntrack : 'Linux only'}</td>
+        </tr>
+      `;
+      const ifaces = m.interfaces || [];
+      document.getElementById('monIfaceRows').innerHTML = ifaces.length ? ifaces.map(i => `
+        <tr><td><strong>${i.name}</strong></td><td>${i.rx_bytes.toLocaleString()}</td><td>${i.tx_bytes.toLocaleString()}</td></tr>
+      `).join('') : '<tr><td colspan="3" class="empty-state">Interface byte counters available on Linux (/proc/net/dev).</td></tr>';
+    }
+
+    async function saveWireGuard() {
+      const statusEl = document.getElementById('wgStatus');
+      statusEl.className = 'status-msg';
+      const peers = (currentConfig && currentConfig.wireguard && currentConfig.wireguard.peers) ? currentConfig.wireguard.peers : [];
+      const res = await fetch('/api/v1/vpn/wireguard', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          enabled: document.getElementById('wgEnabled').checked,
+          interface: 'wg0',
+          listen_port: parseInt(document.getElementById('wgPort').value, 10) || 51820,
+          address_cidr: document.getElementById('wgAddr').value.trim(),
+          private_key: document.getElementById('wgPriv').value.trim(),
+          peers
+        })
+      });
+      if (!res.ok) {
+        statusEl.className = 'status-msg error';
+        statusEl.textContent = 'Failed to save WireGuard settings.';
+        return;
+      }
+      statusEl.textContent = 'WireGuard settings saved. Click Apply Changes to activate.';
+      await loadConfig();
+    }
+
+    async function addWGPeer() {
+      const name = document.getElementById('wgpName').value.trim();
+      const pub = document.getElementById('wgpPub').value.trim();
+      const allowed = document.getElementById('wgpAllowed').value.trim();
+      const statusEl = document.getElementById('wgStatus');
+      if (!name || !pub || !allowed) {
+        statusEl.className = 'status-msg error';
+        statusEl.textContent = 'Peer name, public key, and allowed IPs are required.';
+        return;
+      }
+      const wg = (currentConfig && currentConfig.wireguard) ? { ...currentConfig.wireguard } : { interface: 'wg0', listen_port: 51820 };
+      wg.peers = [...(wg.peers || []), { name, public_key: pub, allowed_ips: allowed }];
+      const res = await fetch('/api/v1/vpn/wireguard', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(wg)
+      });
+      if (res.ok) {
+        document.getElementById('wgpName').value = '';
+        document.getElementById('wgpPub').value = '';
+        document.getElementById('wgpAllowed').value = '';
+        statusEl.textContent = 'Peer added. Click Apply Changes to activate.';
+        await loadConfig();
+      }
+    }
+
+    async function saveSystemSettings() {
+      const statusEl = document.getElementById('sysStatus');
+      statusEl.className = 'status-msg';
+      const ntp = document.getElementById('sysNTP').value.split(',').map(s => s.trim()).filter(Boolean);
+      const res = await fetch('/api/v1/system/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          hostname: document.getElementById('sysHostname').value.trim() || 'gateos',
+          system: {
+            timezone: document.getElementById('sysTZ').value,
+            ntp_servers: ntp,
+            snmp: {
+              enabled: document.getElementById('snmpEnabled').checked,
+              community: document.getElementById('snmpComm').value.trim() || 'gateos-ro',
+              location: document.getElementById('snmpLoc').value.trim(),
+              allowed_cidr: document.getElementById('snmpCIDR').value.trim() || '10.10.1.0/24'
+            }
+          }
+        })
+      });
+      if (!res.ok) {
+        statusEl.className = 'status-msg error';
+        statusEl.textContent = 'Failed to save system settings.';
+        return;
+      }
+      statusEl.textContent = 'System & SNMP settings saved. Click Apply Changes to activate.';
+      await loadConfig();
+    }
+
+    async function checkAuth() {
+      const res = await fetch('/api/v1/auth/status');
+      const st = await res.json();
+      if (st.enabled && !st.authenticated) {
+        document.getElementById('loginOverlay').classList.add('active');
+        document.getElementById('loginSubtitle').textContent =
+          st.mode === 'linux-pam'
+            ? 'Sign in with your Linux system user.'
+            : 'Dev mode: sign in with admin / gateos.';
+        return false;
+      }
+      document.getElementById('loginOverlay').classList.remove('active');
+      document.getElementById('userTag').textContent = `User: ${st.username || 'admin'} (${st.mode || 'local'})`;
+      return true;
+    }
+
+    async function submitLogin(e) {
+      e.preventDefault();
+      const errEl = document.getElementById('loginError');
+      errEl.textContent = '';
+      const res = await fetch('/api/v1/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: document.getElementById('loginUser').value.trim(),
+          password: document.getElementById('loginPass').value
+        })
+      });
+      if (!res.ok) {
+        errEl.textContent = 'Invalid username or password.';
+        return;
+      }
+      document.getElementById('loginPass').value = '';
+      if (await checkAuth()) {
+        await loadConfig();
+        await pollStatus();
+      }
+    }
+
+    async function logout() {
+      await fetch('/api/v1/auth/logout', { method: 'POST' });
+      await checkAuth();
+    }
+
+    (async () => {
+      if (await checkAuth()) {
+        await loadConfig();
+        await pollStatus();
+      }
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+# Binaries & build outputs
+bin/
+*.exe
+gateosd
+
+# Runtime data
+data/
+*.db

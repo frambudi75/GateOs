@@ -1,0 +1,55 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"gateos/internal/config"
+	"gateos/internal/executor"
+)
+
+func TestInterfaceUpdateAndCreateVLAN(t *testing.T) {
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	runDir := filepath.Join(tmp, "run")
+
+	cfg := config.DefaultConfig()
+	mgr := executor.NewManager(cfgPath, runDir, 5*time.Second, nil)
+	srv := NewServer(cfg, cfgPath, tmp, mgr, nil, nil)
+	handler := srv.Routes()
+
+	// 1. Update port2 IP
+	body := `{"zone":"LAN","mode":"static","ip_cidr":"192.168.50.1/24"}`
+	req := httptest.NewRequest(http.MethodPut, "/api/v1/interfaces/port2", bytes.NewBufferString(body))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on PUT interface, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var updated config.Interface
+	_ = json.NewDecoder(rec.Body).Decode(&updated)
+	if updated.IPCIDR != "192.168.50.1/24" {
+		t.Fatalf("expected updated IP 192.168.50.1/24, got %s", updated.IPCIDR)
+	}
+
+	// 2. Create VLAN 20 on port2
+	vlanBody := `{"parent_id":"port2","vlan_id":20,"zone":"DMZ","mode":"static","ip_cidr":"10.10.20.1/24"}`
+	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/interfaces/vlan", bytes.NewBufferString(vlanBody))
+	rec2 := httptest.NewRecorder()
+	handler.ServeHTTP(rec2, req2)
+	if rec2.Code != http.StatusCreated {
+		t.Fatalf("expected 201 on POST vlan, got %d: %s", rec2.Code, rec2.Body.String())
+	}
+
+	var vlan config.Interface
+	_ = json.NewDecoder(rec2.Body).Decode(&vlan)
+	if vlan.ID != "port2.20" || vlan.VLANID != 20 || vlan.Zone != "DMZ" {
+		t.Fatalf("unexpected vlan response: %+v", vlan)
+	}
+}

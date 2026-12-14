@@ -586,8 +586,9 @@
       </div>
 
       <div class="nav-group">
-        <div class="nav-label">Overview</div>
+        <div class="nav-label">Overview &amp; Monitor</div>
         <button class="nav-btn active" onclick="showTab('dashboard', 'Dashboard', this)">Dashboard</button>
+        <button class="nav-btn" onclick="showTab('monitor', 'Live Monitor', this)">Live Monitor</button>
       </div>
 
       <div class="nav-group">
@@ -606,9 +607,9 @@
 
       <div class="nav-group">
         <div class="nav-label">System</div>
-        <button class="nav-btn" onclick="showTab('monitor', 'Live Monitor', this)">Live Monitor</button>
+        <button class="nav-btn" onclick="showTab('diagnostics', 'Diagnostics', this)">Diagnostics</button>
         <button class="nav-btn" onclick="showTab('system', 'System, Time & SNMP', this)">System &amp; SNMP</button>
-        <button class="nav-btn" onclick="showTab('preview', 'Config Preview', this)">Config Preview</button>
+        <button class="nav-btn" onclick="showTab('preview', 'Backup & Config', this)">Backup &amp; Config</button>
       </div>
 
       <div class="sidebar-footer">
@@ -1060,7 +1061,36 @@
           </div>
         </section>
 
+        <section id="tab-diagnostics" class="tab">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Network Diagnostics</h2>
+                <p class="panel-desc">Run Ping or DNS Lookup directly from the firewall appliance.</p>
+              </div>
+            </div>
+            <div class="form-grid" style="border-top:none;margin-top:0;padding-top:0;">
+              <select id="diagType" aria-label="Diagnostic tool">
+                <option value="ping">Ping (3 packets)</option>
+                <option value="dns">DNS Lookup</option>
+              </select>
+              <input id="diagTarget" value="1.1.1.1" placeholder="Host or IP (e.g. 1.1.1.1 or google.com)" aria-label="Target host or IP" style="min-width:240px;" />
+              <button class="primary" onclick="runDiagnostics()">Run</button>
+            </div>
+            <pre id="diagOutput" style="margin-top:14px;">Ready.</pre>
+          </div>
+        </section>
+
         <section id="tab-preview" class="tab">
+          <div class="panel">
+            <div class="panel-header">
+              <div>
+                <h2>Configuration Backup</h2>
+                <p class="panel-desc">Download the current GateOS configuration snapshot (config.json).</p>
+              </div>
+              <button class="primary" onclick="exportConfigJSON()">Export config.json</button>
+            </div>
+          </div>
           <div class="panel">
             <div class="panel-header">
               <div>
@@ -1574,6 +1604,21 @@
       a.download = `${lastClientName}.conf`;
       a.click();
       URL.revokeObjectURL(a.href);
+    }
+
+    async function runDiagnostics() {
+      const outEl = document.getElementById('diagOutput');
+      outEl.textContent = 'Running...';
+      const res = await fetch('/api/v1/diagnostics', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: document.getElementById('diagType').value,
+          target: document.getElementById('diagTarget').value.trim()
+        })
+      });
+      const data = await res.json();
+      outEl.textContent = data.output || data.error || 'No output.';
     }
 
     async function loadMonitor() {

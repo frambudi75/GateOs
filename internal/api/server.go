@@ -1,13 +1,19 @@
 package api
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
+	"os/exec"
+	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"gateos/internal/auth"
 	"gateos/internal/config"
@@ -85,6 +91,7 @@ func (s *Server) Mux() http.Handler {
 	mux.HandleFunc("POST /api/v1/security/feeds/update", s.handleUpdateFeeds)
 	mux.HandleFunc("PUT /api/v1/system/settings", s.handleUpdateSystemSettings)
 	mux.HandleFunc("GET /api/v1/monitor/overview", s.handleMonitorOverview)
+	mux.HandleFunc("POST /api/v1/diagnostics", s.handleDiagnostics)
 	mux.HandleFunc("PUT /api/v1/vpn/wireguard", s.handleUpdateWireGuard)
 	mux.HandleFunc("POST /api/v1/vpn/wireguard/keygen", s.handleWGKeygen)
 	mux.HandleFunc("POST /api/v1/vpn/wireguard/client", s.handleWGProvisionClient)
@@ -458,6 +465,54 @@ func (s *Server) handleUpdateWireGuard(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleMonitorOverview(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, monitor.Collect())
+}
+
+var diagTargetRe = regexp.MustCompile(`^[a-zA-Z0-9.:-]+$`)
+
+func (s *Server) handleDiagnostics(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Type   string `json:"type"` // "ping" | "dns"
+		Target string `json:"target"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json payload"})
+		return
+	}
+	target := strings.TrimSpace(req.Target)
+	if len(target) == 0 || len(target) > 253 || !diagTargetRe.MatchString(target) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid target host or IP"})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+
+	switch req.Type {
+	case "dns":
+		addrs, err := net.DefaultResolver.LookupHost(ctx, target)
+		if err != nil {
+			writeJSON(w, http.StatusOK, map[string]string{"output": fmt.Sprintf("DNS lookup failed: %v", err)})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"output": strings.Join(addrs, "\n")})
+	case "ping":
+		flag := "-c"
+		if runtime.GOOS == "windows" {
+			flag = "-n"
+		}
+		var out bytes.Buffer
+		cmd := exec.CommandContext(ctx, "ping", flag, "3", target)
+		cmd.Stdout = &out
+		cmd.Stderr = &out
+		err := cmd.Run()
+		res := out.String()
+		if err != nil && res == "" {
+			res = err.Error()
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"output": res})
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "type must be ping or dns"})
+	}
 }
 
 func (s *Server) handleWGKeygen(w http.ResponseWriter, _ *http.Request) {

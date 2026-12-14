@@ -75,4 +75,12 @@ func TestInterfaceUpdateAndCreateVLAN(t *testing.T) {
 	if recDel.Code != http.StatusOK {
 		t.Fatalf("expected 200 on DELETE vlan, got %d", recDel.Code)
 	}
+
+	// 5. Diagnostics rejects shell metacharacters
+	reqDiagBad := httptest.NewRequest(http.MethodPost, "/api/v1/diagnostics", bytes.NewBufferString(`{"type":"ping","target":"1.1.1.1; whoami"}`))
+	recDiagBad := httptest.NewRecorder()
+	handler.ServeHTTP(recDiagBad, reqDiagBad)
+	if recDiagBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on unsafe diagnostics target, got %d", recDiagBad.Code)
+	}
 }

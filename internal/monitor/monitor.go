@@ -46,7 +46,7 @@ func Collect() Overview {
 
 	if runtime.GOOS == "linux" {
 		ov.Interfaces = readProcNetDev("/proc/net/dev")
-		ov.ActiveConntrack = countConntrack("/proc/net/nf_conntrack")
+		ov.ActiveConntrack = countConntrack("/proc/sys/net/netfilter/nf_conntrack_count", "/proc/net/nf_conntrack")
 	}
 	return ov
 }
@@ -86,8 +86,13 @@ func readProcNetDev(path string) []InterfaceTraffic {
 	return out
 }
 
-func countConntrack(path string) int {
-	f, err := os.Open(path)
+func countConntrack(countPath, procPath string) int {
+	if b, err := os.ReadFile(countPath); err == nil {
+		if n, err := strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
+			return n
+		}
+	}
+	f, err := os.Open(procPath)
 	if err != nil {
 		return -1
 	}

@@ -6,6 +6,15 @@ import (
 	"testing"
 )
 
+func TestHasAdminGroup(t *testing.T) {
+	if !hasAdminGroup("budi adm sudo") || !hasAdminGroup("root") {
+		t.Fatalf("expected sudo/root to be admin")
+	}
+	if hasAdminGroup("budi users sudoers-extra") {
+		t.Fatalf("expected non-admin groups to be rejected")
+	}
+}
+
 func TestLoginLogoutAndMiddleware(t *testing.T) {
 	mgr := NewManager(true, "admin", "secret123")
 

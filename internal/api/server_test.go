@@ -52,4 +52,27 @@ func TestInterfaceUpdateAndCreateVLAN(t *testing.T) {
 	if vlan.ID != "port2.20" || vlan.VLANID != 20 || vlan.Zone != "DMZ" {
 		t.Fatalf("unexpected vlan response: %+v", vlan)
 	}
+
+	// 3. Reject invalid IP CIDR and short WG client IP (previously panicked)
+	reqBad := httptest.NewRequest(http.MethodPut, "/api/v1/interfaces/port2", bytes.NewBufferString(`{"ip_cidr":"not-a-cidr"}`))
+	recBad := httptest.NewRecorder()
+	handler.ServeHTTP(recBad, reqBad)
+	if recBad.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on invalid ip_cidr, got %d", recBad.Code)
+	}
+
+	reqWG := httptest.NewRequest(http.MethodPost, "/api/v1/vpn/wireguard/client", bytes.NewBufferString(`{"name":"p1","client_ip":"10"}`))
+	recWG := httptest.NewRecorder()
+	handler.ServeHTTP(recWG, reqWG)
+	if recWG.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on invalid client_ip, got %d", recWG.Code)
+	}
+
+	// 4. Delete VLAN
+	reqDel := httptest.NewRequest(http.MethodDelete, "/api/v1/interfaces/port2.20", nil)
+	recDel := httptest.NewRecorder()
+	handler.ServeHTTP(recDel, reqDel)
+	if recDel.Code != http.StatusOK {
+		t.Fatalf("expected 200 on DELETE vlan, got %d", recDel.Code)
+	}
 }

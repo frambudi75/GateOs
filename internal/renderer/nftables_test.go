@@ -1,6 +1,8 @@
 package renderer
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -41,6 +43,23 @@ func TestRenderNFTablesDefault(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("expected output to contain %q\nOutput:\n%s", want, out)
 		}
+	}
+}
+
+func TestDnsmasqOnlyIncludesSyncedFeeds(t *testing.T) {
+	old := FeedsDir
+	FeedsDir = t.TempDir()
+	defer func() { FeedsDir = old }()
+
+	cfg := config.DefaultConfig() // malware + phishing enabled by default
+	if out := RenderDnsmasq(cfg); strings.Contains(out, "conf-file=") {
+		t.Fatalf("expected no conf-file before feeds exist:\n%s", out)
+	}
+
+	_ = os.WriteFile(filepath.Join(FeedsDir, "dns-malware.conf"), []byte("address=/x.example/0.0.0.0\n"), 0644)
+	out := RenderDnsmasq(cfg)
+	if !strings.Contains(out, "dns-malware.conf") || strings.Contains(out, "dns-phishing.conf") {
+		t.Fatalf("expected only the synced malware feed:\n%s", out)
 	}
 }
 

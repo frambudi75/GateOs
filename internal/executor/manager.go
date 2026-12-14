@@ -2,6 +2,7 @@ package executor
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -48,46 +49,21 @@ func NewManager(configPath, runtimeDir string, rollbackDelay time.Duration, onRo
 	}
 }
 
-// Apply validates and applies cfg, saving prevCfg as a rollback snapshot.
+// ApplyNow deploys cfg immediately without a rollback timer (used at boot).
+func (m *Manager) ApplyNow(cfg *config.Config) error {
+	if err := m.deploy(cfg); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	m.lastAppliedAt = time.Now()
+	m.mu.Unlock()
+	return nil
+}
+
+// Apply validates and applies newCfg, keeping prevCfg as a rollback snapshot.
 func (m *Manager) Apply(prevCfg, newCfg *config.Config) (ApplyStatus, error) {
-	nftConf, err := renderer.RenderNFTables(newCfg)
-	if err != nil {
-		return m.Status(), fmt.Errorf("render nftables: %w", err)
-	}
-	dnsConf := renderer.RenderDnsmasq(newCfg)
-	netFiles := renderer.RenderNetworkd(newCfg)
-
-	if err := os.MkdirAll(m.runtimeDir, 0755); err != nil {
-		return m.Status(), fmt.Errorf("create runtime dir: %w", err)
-	}
-
-	nftPath := filepath.Join(m.runtimeDir, "nftables.conf")
-	if err := os.WriteFile(nftPath, []byte(nftConf), 0644); err != nil {
-		return m.Status(), fmt.Errorf("write nftables.conf: %w", err)
-	}
-	if err := os.WriteFile(filepath.Join(m.runtimeDir, "dnsmasq.conf"), []byte(dnsConf), 0644); err != nil {
-		return m.Status(), fmt.Errorf("write dnsmasq.conf: %w", err)
-	}
-	netDir := filepath.Join(m.runtimeDir, "networkd")
-	_ = os.MkdirAll(netDir, 0755)
-	for _, nf := range netFiles {
-		_ = os.WriteFile(filepath.Join(netDir, nf.Filename), []byte(nf.Content), 0644)
-	}
-	_ = os.WriteFile(filepath.Join(m.runtimeDir, "timesyncd.conf"), []byte(renderer.RenderTimesyncd(newCfg)), 0644)
-	_ = os.WriteFile(filepath.Join(m.runtimeDir, "snmpd.conf"), []byte(renderer.RenderSNMPd(newCfg)), 0644)
-	_ = os.WriteFile(filepath.Join(m.runtimeDir, "wg0.conf"), []byte(renderer.RenderWireGuard(newCfg)), 0600)
-
-	// Execute kernel/system commands only on Linux when tools exist.
-	if runtime.GOOS == "linux" {
-		if _, err := exec.LookPath("nft"); err == nil {
-			if out, err := exec.Command("nft", "-c", "-f", nftPath).CombinedOutput(); err != nil {
-				return m.Status(), fmt.Errorf("nftables validation failed: %v (%s)", err, string(out))
-			}
-			if out, err := exec.Command("nft", "-f", nftPath).CombinedOutput(); err != nil {
-				return m.Status(), fmt.Errorf("nftables apply failed: %v (%s)", err, string(out))
-			}
-		}
-		m.reloadLinuxServices(newCfg, netFiles)
+	if err := m.deploy(newCfg); err != nil {
+		return m.Status(), err
 	}
 
 	m.mu.Lock()
@@ -96,7 +72,7 @@ func (m *Manager) Apply(prevCfg, newCfg *config.Config) (ApplyStatus, error) {
 	if m.timer != nil {
 		m.timer.Stop()
 	}
-	m.snapshot = cloneConfig(prevCfg)
+	m.snapshot = prevCfg.Clone()
 	m.pendingConfirm = true
 	m.lastAppliedAt = time.Now()
 	m.expiresAt = m.lastAppliedAt.Add(m.rollbackDelay)
@@ -122,7 +98,7 @@ func (m *Manager) Confirm() ApplyStatus {
 	return m.statusLocked()
 }
 
-// Rollback restores the previous snapshot if a confirmation is pending.
+// Rollback restores the previous snapshot (all services, not only nftables) if a confirmation is pending.
 func (m *Manager) Rollback() (ApplyStatus, error) {
 	m.mu.Lock()
 	if !m.pendingConfirm || m.snapshot == nil {
@@ -134,7 +110,7 @@ func (m *Manager) Rollback() (ApplyStatus, error) {
 		m.timer.Stop()
 		m.timer = nil
 	}
-	restored := cloneConfig(m.snapshot)
+	restored := m.snapshot.Clone()
 	m.pendingConfirm = false
 	m.snapshot = nil
 	cb := m.onRollback
@@ -143,19 +119,29 @@ func (m *Manager) Rollback() (ApplyStatus, error) {
 	if err := config.Save(m.configPath, restored); err != nil {
 		return m.Status(), err
 	}
-	if nftConf, err := renderer.RenderNFTables(restored); err == nil {
-		nftPath := filepath.Join(m.runtimeDir, "nftables.conf")
-		_ = os.WriteFile(nftPath, []byte(nftConf), 0644)
-		if runtime.GOOS == "linux" {
-			if _, err := exec.LookPath("nft"); err == nil {
-				_ = exec.Command("nft", "-f", nftPath).Run()
-			}
-		}
-	}
+	deployErr := m.deploy(restored)
 	if cb != nil {
 		cb(restored)
 	}
-	return m.Status(), nil
+	return m.Status(), deployErr
+}
+
+// ReloadThreatSet loads the downloaded IP threat feed into the live nftables set.
+func (m *Manager) ReloadThreatSet(cfg *config.Config) {
+	if runtime.GOOS != "linux" || !cfg.ThreatFilter.Enabled || !cfg.ThreatFilter.IPThreatFeed {
+		return
+	}
+	feed := filepath.Join(renderer.FeedsDir, "threat-ips-v4.nft")
+	if _, err := os.Stat(feed); err != nil {
+		return
+	}
+	if _, err := exec.LookPath("nft"); err != nil {
+		return
+	}
+	_ = exec.Command("nft", "flush", "set", "inet", "gateos_filter", "threat_ips_v4").Run()
+	if out, err := exec.Command("nft", "-f", feed).CombinedOutput(); err != nil {
+		log.Printf("threat set load failed: %v (%s)", err, out)
+	}
 }
 
 // Status returns the current rollback timer status.
@@ -185,55 +171,107 @@ func (m *Manager) statusLocked() ApplyStatus {
 	}
 }
 
+// deploy renders every service config for cfg, writes it, and (on Linux) applies it.
+func (m *Manager) deploy(cfg *config.Config) error {
+	nftConf, err := renderer.RenderNFTables(cfg)
+	if err != nil {
+		return fmt.Errorf("render nftables: %w", err)
+	}
+	netFiles := renderer.RenderNetworkd(cfg)
+
+	if err := os.MkdirAll(m.runtimeDir, 0755); err != nil {
+		return fmt.Errorf("create runtime dir: %w", err)
+	}
+	nftPath := filepath.Join(m.runtimeDir, "nftables.conf")
+	files := map[string]string{
+		"nftables.conf":  nftConf,
+		"dnsmasq.conf":   renderer.RenderDnsmasq(cfg),
+		"timesyncd.conf": renderer.RenderTimesyncd(cfg),
+		"snmpd.conf":     renderer.RenderSNMPd(cfg),
+		"wg0.conf":       renderer.RenderWireGuard(cfg),
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(m.runtimeDir, name), []byte(content), 0600); err != nil {
+			return fmt.Errorf("write %s: %w", name, err)
+		}
+	}
+	netDir := filepath.Join(m.runtimeDir, "networkd")
+	if err := writeNetworkd(netDir, netFiles); err != nil {
+		return err
+	}
+
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	if _, err := exec.LookPath("nft"); err == nil {
+		if out, err := exec.Command("nft", "-c", "-f", nftPath).CombinedOutput(); err != nil {
+			return fmt.Errorf("nftables validation failed: %v (%s)", err, string(out))
+		}
+		if out, err := exec.Command("nft", "-f", nftPath).CombinedOutput(); err != nil {
+			return fmt.Errorf("nftables apply failed: %v (%s)", err, string(out))
+		}
+	}
+	m.ReloadThreatSet(cfg)
+	m.reloadLinuxServices(cfg, netFiles)
+	return nil
+}
+
+// writeNetworkd replaces all GateOS-owned unit files in dir, so removed or disabled ports disappear.
+func writeNetworkd(dir string, netFiles []renderer.NetworkdFile) error {
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	old, _ := filepath.Glob(filepath.Join(dir, "*-gateos-*"))
+	for _, f := range old {
+		_ = os.Remove(f)
+	}
+	for _, nf := range netFiles {
+		if err := os.WriteFile(filepath.Join(dir, nf.Filename), []byte(nf.Content), 0644); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (m *Manager) reloadLinuxServices(cfg *config.Config, netFiles []renderer.NetworkdFile) {
 	if _, err := os.Stat("/etc/systemd/network"); err == nil {
-		for _, nf := range netFiles {
-			_ = os.WriteFile(filepath.Join("/etc/systemd/network", nf.Filename), []byte(nf.Content), 0644)
+		if err := writeNetworkd("/etc/systemd/network", netFiles); err != nil {
+			log.Printf("networkd write failed: %v", err)
 		}
 		_ = exec.Command("networkctl", "reload").Run()
 	}
-	if _, err := os.Stat("/etc/dnsmasq.d"); err == nil {
-		if b, err := os.ReadFile(filepath.Join(m.runtimeDir, "dnsmasq.conf")); err == nil {
-			_ = os.WriteFile("/etc/dnsmasq.d/gateos.conf", b, 0644)
-			_ = exec.Command("systemctl", "reload-or-restart", "dnsmasq").Run()
+	copyAndRun := func(src, dst string, mode os.FileMode, args ...string) {
+		b, err := os.ReadFile(filepath.Join(m.runtimeDir, src))
+		if err != nil {
+			return
 		}
+		if err := os.WriteFile(dst, b, mode); err != nil {
+			log.Printf("write %s failed: %v", dst, err)
+			return
+		}
+		_ = exec.Command("systemctl", args...).Run()
+	}
+	if _, err := os.Stat("/etc/dnsmasq.d"); err == nil {
+		copyAndRun("dnsmasq.conf", "/etc/dnsmasq.d/gateos.conf", 0644, "restart", "dnsmasq")
 	}
 	if _, err := os.Stat("/etc/systemd/timesyncd.conf"); err == nil {
-		if b, err := os.ReadFile(filepath.Join(m.runtimeDir, "timesyncd.conf")); err == nil {
-			_ = os.WriteFile("/etc/systemd/timesyncd.conf", b, 0644)
-			_ = exec.Command("systemctl", "restart", "systemd-timesyncd").Run()
-		}
+		copyAndRun("timesyncd.conf", "/etc/systemd/timesyncd.conf", 0644, "restart", "systemd-timesyncd")
 	}
 	if cfg.System.Timezone != "" {
 		_ = exec.Command("timedatectl", "set-timezone", cfg.System.Timezone).Run()
 	}
 	if cfg.System.SNMP.Enabled {
 		if _, err := os.Stat("/etc/snmp"); err == nil {
-			if b, err := os.ReadFile(filepath.Join(m.runtimeDir, "snmpd.conf")); err == nil {
-				_ = os.WriteFile("/etc/snmp/snmpd.conf", b, 0644)
-				_ = exec.Command("systemctl", "reload-or-restart", "snmpd").Run()
-			}
+			copyAndRun("snmpd.conf", "/etc/snmp/snmpd.conf", 0644, "restart", "snmpd")
 		}
+	} else {
+		_ = exec.Command("systemctl", "stop", "snmpd").Run()
 	}
 	if cfg.WireGuard.Enabled {
 		if _, err := os.Stat("/etc/wireguard"); err == nil {
-			if b, err := os.ReadFile(filepath.Join(m.runtimeDir, "wg0.conf")); err == nil {
-				_ = os.WriteFile("/etc/wireguard/wg0.conf", b, 0600)
-				_ = exec.Command("systemctl", "reload-or-restart", "wg-quick@wg0").Run()
-			}
+			copyAndRun("wg0.conf", "/etc/wireguard/wg0.conf", 0600, "restart", "wg-quick@wg0")
 		}
+	} else {
+		_ = exec.Command("systemctl", "stop", "wg-quick@wg0").Run()
 	}
-}
-
-func cloneConfig(src *config.Config) *config.Config {
-	if src == nil {
-		return nil
-	}
-	cp := *src
-	cp.Interfaces = append([]config.Interface(nil), src.Interfaces...)
-	cp.Zones = append([]config.Zone(nil), src.Zones...)
-	cp.Policies = append([]config.Policy(nil), src.Policies...)
-	cp.NATRules = append([]config.NATRule(nil), src.NATRules...)
-	cp.DHCPPools = append([]config.DHCPPool(nil), src.DHCPPools...)
-	return &cp
 }

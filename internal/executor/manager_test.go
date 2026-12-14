@@ -1,6 +1,7 @@
 package executor
 
 import (
+	"os"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -8,6 +9,24 @@ import (
 
 	"gateos/internal/config"
 )
+
+func TestWriteNetworkdRemovesStaleFiles(t *testing.T) {
+	dir := t.TempDir()
+	stale := filepath.Join(dir, "20-gateos-port3.network")
+	other := filepath.Join(dir, "50-admin.network")
+	_ = os.WriteFile(stale, []byte("old"), 0644)
+	_ = os.WriteFile(other, []byte("keep"), 0644)
+
+	if err := writeNetworkd(dir, nil); err != nil {
+		t.Fatalf("writeNetworkd failed: %v", err)
+	}
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("expected stale GateOS unit to be removed")
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Fatalf("expected non-GateOS unit to be kept")
+	}
+}
 
 func TestApplyConfirmAndAutoRollback(t *testing.T) {
 	tmp := t.TempDir()

@@ -16,7 +16,7 @@ import (
 )
 
 func main() {
-	apiBase := flag.String("api", "http://127.0.0.1:8443", "Base URL of gateosd API")
+	apiBase := flag.String("api", "http://127.0.0.1:8080", "Base URL of gateosd loopback API")
 	flag.Parse()
 
 	client := &http.Client{Timeout: 15 * time.Second}

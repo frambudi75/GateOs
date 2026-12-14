@@ -22,7 +22,6 @@ apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     nftables \
     dnsmasq \
-    systemd-networkd \
     wireguard-tools \
     ethtool \
     iproute2 \

@@ -30,7 +30,6 @@ linux-image-amd64
 firmware-linux-free
 nftables
 dnsmasq
-systemd-networkd
 wireguard-tools
 ethtool
 iproute2

@@ -771,7 +771,7 @@
             <div class="table-wrap">
               <table>
                 <thead>
-                  <tr><th>Priority</th><th>Name</th><th>From &rarr; To</th><th>Protocol</th><th>Action</th><th>NAT</th></tr>
+                  <tr><th>Priority</th><th>Name</th><th>From &rarr; To</th><th>Protocol</th><th>Action</th><th>NAT</th><th></th></tr>
                 </thead>
                 <tbody id="policyRows"></tbody>
               </table>
@@ -800,7 +800,7 @@
             <div class="table-wrap">
               <table>
                 <thead>
-                  <tr><th>ID</th><th>Name</th><th>In Interface</th><th>Protocol</th><th>External Port</th><th>Target Host</th></tr>
+                  <tr><th>ID</th><th>Name</th><th>In Interface</th><th>Protocol</th><th>External Port</th><th>Target Host</th><th></th></tr>
                 </thead>
                 <tbody id="natRows"></tbody>
               </table>
@@ -943,7 +943,7 @@
             <div class="table-wrap" style="margin-top:16px;">
               <table>
                 <thead>
-                  <tr><th>Peer Name</th><th>Public Key</th><th>Allowed IPs</th></tr>
+                  <tr><th>Peer Name</th><th>Public Key</th><th>Allowed IPs</th><th></th></tr>
                 </thead>
                 <tbody id="wgPeerRows"></tbody>
               </table>
@@ -1169,7 +1169,7 @@
             <td><span class="badge">${i.zone || 'unassigned'}</span></td>
             <td>${i.mode}</td>
             <td>${i.ip_cidr || '-'}</td>
-            <td><button class="secondary" onclick="openEditInterface('${i.id}')">Edit</button></td>
+            <td><button class="secondary" onclick="openEditInterface('${i.id}')">Edit</button>${i.vlan_id ? ` <button class="danger" onclick="deleteVLAN('${i.id}')">Delete</button>` : ''}</td>
           </tr>
         `).join('') : '<tr><td colspan="7" class="empty-state">No interfaces discovered.</td></tr>';
 
@@ -1187,8 +1187,9 @@
             <td>${p.protocol}${(p.ports && p.ports.length) ? ' (' + p.ports.join(', ') + ')' : ''}</td>
             <td><span class="badge ${p.action === 'accept' ? 'ok' : 'drop'}">${p.action.toUpperCase()}</span></td>
             <td>${p.nat ? 'Masquerade' : '-'}</td>
+            <td><button class="danger" onclick="deletePolicy(${p.id})">Delete</button></td>
           </tr>
-        `).join('') : '<tr><td colspan="6" class="empty-state">No firewall policies configured.</td></tr>';
+        `).join('') : '<tr><td colspan="7" class="empty-state">No firewall policies configured.</td></tr>';
 
         const nats = cfg.nat_rules || [];
         document.getElementById('natRows').innerHTML = nats.length ? nats.map(n => `
@@ -1199,8 +1200,9 @@
             <td>${n.protocol}</td>
             <td>${n.ext_port}</td>
             <td>${n.int_ip}:${n.int_port}</td>
+            <td><button class="danger" onclick="deleteNAT(${n.id})">Delete</button></td>
           </tr>
-        `).join('') : '<tr><td colspan="6" class="empty-state">No NAT port-forwarding rules configured yet.</td></tr>';
+        `).join('') : '<tr><td colspan="7" class="empty-state">No NAT port-forwarding rules configured yet.</td></tr>';
 
         const pools = cfg.dhcp_pools || [];
         document.getElementById('dhcpRows').innerHTML = pools.length ? pools.map(d => `
@@ -1238,8 +1240,8 @@
         document.getElementById('wgPriv').value = wg.private_key || '';
         const peers = wg.peers || [];
         document.getElementById('wgPeerRows').innerHTML = peers.length ? peers.map(p => `
-          <tr><td><strong>${p.name}</strong></td><td><code>${p.public_key}</code></td><td>${p.allowed_ips}</td></tr>
-        `).join('') : '<tr><td colspan="3" class="empty-state">No WireGuard peers configured.</td></tr>';
+          <tr><td><strong>${p.name}</strong></td><td><code>${p.public_key}</code></td><td>${p.allowed_ips}</td><td><button class="danger" onclick="deleteWGPeer('${p.name}')">Delete</button></td></tr>
+        `).join('') : '<tr><td colspan="4" class="empty-state">No WireGuard peers configured.</td></tr>';
       } catch (err) {
         document.getElementById('ifaceRows').innerHTML = `<tr><td colspan="7" class="empty-state">${err.message}</td></tr>`;
       }
@@ -1591,6 +1593,26 @@
       document.getElementById('monIfaceRows').innerHTML = ifaces.length ? ifaces.map(i => `
         <tr><td><strong>${i.name}</strong></td><td>${i.rx_bytes.toLocaleString()}</td><td>${i.tx_bytes.toLocaleString()}</td></tr>
       `).join('') : '<tr><td colspan="3" class="empty-state">Interface byte counters available on Linux (/proc/net/dev).</td></tr>';
+    }
+
+    async function deleteVLAN(id) {
+      await fetch('/api/v1/interfaces/' + encodeURIComponent(id), { method: 'DELETE' });
+      await loadConfig();
+    }
+
+    async function deletePolicy(id) {
+      await fetch('/api/v1/policies/' + id, { method: 'DELETE' });
+      await loadConfig();
+    }
+
+    async function deleteNAT(id) {
+      await fetch('/api/v1/nat/' + id, { method: 'DELETE' });
+      await loadConfig();
+    }
+
+    async function deleteWGPeer(name) {
+      await fetch('/api/v1/vpn/wireguard/peers/' + encodeURIComponent(name), { method: 'DELETE' });
+      await loadConfig();
     }
 
     async function saveWireGuard() {

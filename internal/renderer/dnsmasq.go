@@ -2,10 +2,15 @@ package renderer
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"gateos/internal/config"
 )
+
+// FeedsDir is where the feed updater stores compiled blocklists. Set from the -feeds flag.
+var FeedsDir = "/var/lib/gateos/feeds"
 
 // RenderDnsmasq generates dnsmasq configuration for DHCP pools and static leases.
 func RenderDnsmasq(cfg *config.Config) string {
@@ -46,14 +51,20 @@ func RenderDnsmasq(cfg *config.Config) string {
 
 	if cfg.ThreatFilter.Enabled {
 		b.WriteString("# Threat & DNS Filtering\n")
-		if cfg.ThreatFilter.BlockMalware {
-			b.WriteString("conf-file=/var/lib/gateos/feeds/dns-malware.conf\n")
+		lists := []struct {
+			on   bool
+			file string
+		}{
+			{cfg.ThreatFilter.BlockMalware, "dns-malware.conf"},
+			{cfg.ThreatFilter.BlockPhishing, "dns-phishing.conf"},
+			{cfg.ThreatFilter.BlockAds, "dns-ads.conf"},
 		}
-		if cfg.ThreatFilter.BlockPhishing {
-			b.WriteString("conf-file=/var/lib/gateos/feeds/dns-phishing.conf\n")
-		}
-		if cfg.ThreatFilter.BlockAds {
-			b.WriteString("conf-file=/var/lib/gateos/feeds/dns-ads.conf\n")
+		for _, l := range lists {
+			path := filepath.Join(FeedsDir, l.file)
+			// dnsmasq refuses to start on a missing conf-file, so only include synced feeds.
+			if _, err := os.Stat(path); l.on && err == nil {
+				b.WriteString(fmt.Sprintf("conf-file=%s\n", path))
+			}
 		}
 		for _, dom := range cfg.ThreatFilter.CustomBlocked {
 			dom = stripControl(strings.ToLower(dom))

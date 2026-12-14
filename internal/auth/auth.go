@@ -113,6 +113,17 @@ func (m *Manager) Login(username, password string) (string, bool) {
 	}
 	tok := randomToken()
 	m.mu.Lock()
+	now := time.Now()
+	for t, s := range m.sessions {
+		if now.After(s.expiresAt) {
+			delete(m.sessions, t)
+		}
+	}
+	for k, f := range m.failures {
+		if now.Sub(f.windowStart) > rateLimitWindow {
+			delete(m.failures, k)
+		}
+	}
 	m.sessions[tok] = session{
 		username:  username,
 		expiresAt: time.Now().Add(12 * time.Hour),
@@ -187,21 +198,42 @@ func ExtractToken(r *http.Request) string {
 }
 
 func (m *Manager) verifyCredentials(username, password string) bool {
-	if username == "" || password == "" {
+	if username == "" || password == "" || strings.ContainsAny(username, " \t\r\n") {
 		return false
 	}
 	if runtime.GOOS == "linux" {
 		if path, err := exec.LookPath("pamtester"); err == nil {
+			// PAM is authoritative when present: no dev-password fallback on real appliances.
 			cmd := exec.Command(path, "login", username, "authenticate")
 			cmd.Stdin = strings.NewReader(password + "\n")
-			if err := cmd.Run(); err == nil {
-				return true
-			}
+			return cmd.Run() == nil && isAdminUser(username)
 		}
 	}
 	userMatch := subtle.ConstantTimeCompare([]byte(username), []byte(m.devUser)) == 1
 	passMatch := subtle.ConstantTimeCompare([]byte(password), []byte(m.devPass)) == 1
 	return userMatch && passMatch
+}
+
+// AdminGroups are the Linux groups allowed to manage GateOS.
+var AdminGroups = []string{"root", "sudo", "gateos-admin"}
+
+func isAdminUser(username string) bool {
+	out, err := exec.Command("id", "-nG", username).Output()
+	if err != nil {
+		return false
+	}
+	return hasAdminGroup(string(out))
+}
+
+func hasAdminGroup(idOutput string) bool {
+	for _, g := range strings.Fields(idOutput) {
+		for _, allowed := range AdminGroups {
+			if g == allowed {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func randomToken() string {

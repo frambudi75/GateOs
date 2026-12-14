@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync"
 
 	"gateos/internal/auth"
@@ -34,7 +36,7 @@ type Server struct {
 func NewServer(cfg *config.Config, configPath, sysfsPath string, execMgr *executor.Manager, feedUpdater *feeds.Updater, authMgr *auth.Manager) *Server {
 	s := &Server{
 		cfg:         cfg,
-		lastSaved:   cloneCfg(cfg),
+		lastSaved:   cfg.Clone(),
 		configPath:  configPath,
 		sysfsPath:   sysfsPath,
 		execMgr:     execMgr,
@@ -49,11 +51,20 @@ func (s *Server) SetConfig(cfg *config.Config) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cfg = cfg
-	s.lastSaved = cloneCfg(cfg)
+	s.lastSaved = cfg.Clone()
 }
 
-// Routes returns the HTTP handler with all GateOS v1 endpoints and Web UI registered.
+// Routes returns the HTTP handler with all GateOS v1 endpoints, Web UI, and auth middleware.
 func (s *Server) Routes() http.Handler {
+	mux := s.Mux()
+	if s.authMgr != nil {
+		return s.authMgr.Middleware(mux)
+	}
+	return mux
+}
+
+// Mux returns the raw HTTP handler without auth middleware (for loopback TUI access).
+func (s *Server) Mux() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/health", s.handleHealth)
 	mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
@@ -67,6 +78,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/v1/config/rollback", s.handleRollback)
 	mux.HandleFunc("GET /api/v1/config/status", s.handleStatus)
 	mux.HandleFunc("PUT /api/v1/interfaces/{id}", s.handleUpdateInterface)
+	mux.HandleFunc("DELETE /api/v1/interfaces/{id}", s.handleDeleteInterface)
 	mux.HandleFunc("POST /api/v1/interfaces/vlan", s.handleCreateVLAN)
 	mux.HandleFunc("PUT /api/v1/security/filter", s.handleUpdateThreatFilter)
 	mux.HandleFunc("GET /api/v1/security/feeds", s.handleGetFeeds)
@@ -76,12 +88,12 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("PUT /api/v1/vpn/wireguard", s.handleUpdateWireGuard)
 	mux.HandleFunc("POST /api/v1/vpn/wireguard/keygen", s.handleWGKeygen)
 	mux.HandleFunc("POST /api/v1/vpn/wireguard/client", s.handleWGProvisionClient)
+	mux.HandleFunc("DELETE /api/v1/vpn/wireguard/peers/{name}", s.handleDeleteWGPeer)
 	mux.HandleFunc("POST /api/v1/policies", s.handleAddPolicy)
+	mux.HandleFunc("DELETE /api/v1/policies/{id}", s.handleDeletePolicy)
 	mux.HandleFunc("POST /api/v1/nat", s.handleAddNAT)
+	mux.HandleFunc("DELETE /api/v1/nat/{id}", s.handleDeleteNAT)
 	mux.Handle("/", web.Handler())
-	if s.authMgr != nil {
-		return s.authMgr.Middleware(mux)
-	}
 	return mux
 }
 
@@ -130,8 +142,8 @@ func (s *Server) handleRenderPreview(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleApply(w http.ResponseWriter, _ *http.Request) {
 	s.mu.Lock()
-	prev := cloneCfg(s.lastSaved)
-	curr := cloneCfg(s.cfg)
+	prev := s.lastSaved.Clone()
+	curr := s.cfg.Clone()
 	s.mu.Unlock()
 
 	st, err := s.execMgr.Apply(prev, curr)
@@ -145,7 +157,7 @@ func (s *Server) handleApply(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) handleConfirm(w http.ResponseWriter, _ *http.Request) {
 	st := s.execMgr.Confirm()
 	s.mu.Lock()
-	s.lastSaved = cloneCfg(s.cfg)
+	s.lastSaved = s.cfg.Clone()
 	s.mu.Unlock()
 	writeJSON(w, http.StatusOK, st)
 }
@@ -168,6 +180,16 @@ func (s *Server) handleUpdateInterface(w http.ResponseWriter, r *http.Request) {
 	var patch config.Interface
 	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json payload"})
+		return
+	}
+	if patch.IPCIDR != "" {
+		if _, _, err := net.ParseCIDR(patch.IPCIDR); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid ip_cidr"})
+			return
+		}
+	}
+	if patch.Gateway != "" && net.ParseIP(patch.Gateway) == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid gateway IP"})
 		return
 	}
 
@@ -218,6 +240,12 @@ func (s *Server) handleCreateVLAN(w http.ResponseWriter, r *http.Request) {
 	if req.ParentID == "" || req.VLANID < 1 || req.VLANID > 4094 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "parent_id and vlan_id (1-4094) are required"})
 		return
+	}
+	if req.IPCIDR != "" {
+		if _, _, err := net.ParseCIDR(req.IPCIDR); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid ip_cidr"})
+			return
+		}
 	}
 
 	s.mu.Lock()
@@ -305,13 +333,16 @@ func (s *Server) handleUpdateFeeds(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	s.mu.RLock()
-	tf := s.cfg.ThreatFilter
+	curr := s.cfg.Clone()
 	s.mu.RUnlock()
 
-	statuses, err := s.feedUpdater.SyncEnabled(tf)
+	statuses, err := s.feedUpdater.SyncEnabled(curr.ThreatFilter)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
+	}
+	if s.execMgr != nil {
+		s.execMgr.ReloadThreatSet(curr)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"feeds": statuses})
 }
@@ -489,10 +520,12 @@ func (s *Server) handleWGProvisionClient(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	allowed := req.ClientIP
-	if len(allowed) > 0 && allowed[len(allowed)-3:] != "/32" {
-		allowed += "/32"
+	ip := net.ParseIP(strings.TrimSpace(req.ClientIP))
+	if ip == nil || ip.To4() == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "client_ip must be a valid IPv4 address"})
+		return
 	}
+	allowed := ip.String() + "/32"
 	s.cfg.WireGuard.Peers = append(s.cfg.WireGuard.Peers, config.WireGuardPeer{
 		Name:       req.Name,
 		PublicKey:  cliKP.PublicKey,
@@ -536,12 +569,28 @@ func (s *Server) handleAddPolicy(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json payload"})
 		return
 	}
+	if !isValidAddrOrAny(p.SrcAddr) || !isValidAddrOrAny(p.DstAddr) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "src_addr and dst_addr must be 'any', an IP, or a CIDR"})
+		return
+	}
+	for _, port := range p.Ports {
+		if port < 1 || port > 65535 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ports must be between 1 and 65535"})
+			return
+		}
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	maxID := 0
+	for _, existing := range s.cfg.Policies {
+		if existing.ID > maxID {
+			maxID = existing.ID
+		}
+	}
 	if p.ID == 0 {
-		p.ID = len(s.cfg.Policies) + 1
+		p.ID = maxID + 1
 	}
 	if p.Priority == 0 {
 		p.Priority = (len(s.cfg.Policies) + 1) * 100
@@ -561,12 +610,32 @@ func (s *Server) handleAddNAT(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json payload"})
 		return
 	}
+	if net.ParseIP(nat.IntIP) == nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "int_ip must be a valid IP address"})
+		return
+	}
+	if nat.ExtPort < 1 || nat.ExtPort > 65535 || nat.IntPort < 1 || nat.IntPort > 65535 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "ports must be between 1 and 65535"})
+		return
+	}
+	proto := strings.ToLower(nat.Protocol)
+	if proto != "tcp" && proto != "udp" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "protocol must be tcp or udp"})
+		return
+	}
+	nat.Protocol = proto
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	maxID := 0
+	for _, existing := range s.cfg.NATRules {
+		if existing.ID > maxID {
+			maxID = existing.ID
+		}
+	}
 	if nat.ID == 0 {
-		nat.ID = len(s.cfg.NATRules) + 1
+		nat.ID = maxID + 1
 	}
 	s.cfg.NATRules = append(s.cfg.NATRules, nat)
 
@@ -577,17 +646,99 @@ func (s *Server) handleAddNAT(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, nat)
 }
 
-func cloneCfg(src *config.Config) *config.Config {
-	if src == nil {
-		return nil
+func (s *Server) handleDeleteInterface(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, iface := range s.cfg.Interfaces {
+		if iface.ID == id {
+			if iface.VLANID == 0 {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "physical ports cannot be deleted"})
+				return
+			}
+			s.cfg.Interfaces = append(s.cfg.Interfaces[:i], s.cfg.Interfaces[i+1:]...)
+			if err := config.Save(s.configPath, s.cfg); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]string{"deleted": id})
+			return
+		}
 	}
-	cp := *src
-	cp.Interfaces = append([]config.Interface(nil), src.Interfaces...)
-	cp.Zones = append([]config.Zone(nil), src.Zones...)
-	cp.Policies = append([]config.Policy(nil), src.Policies...)
-	cp.NATRules = append([]config.NATRule(nil), src.NATRules...)
-	cp.DHCPPools = append([]config.DHCPPool(nil), src.DHCPPools...)
-	return &cp
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "interface not found"})
+}
+
+func (s *Server) handleDeletePolicy(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid policy id"})
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, p := range s.cfg.Policies {
+		if p.ID == id {
+			s.cfg.Policies = append(s.cfg.Policies[:i], s.cfg.Policies[i+1:]...)
+			if err := config.Save(s.configPath, s.cfg); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]int{"deleted": id})
+			return
+		}
+	}
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "policy not found"})
+}
+
+func (s *Server) handleDeleteNAT(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid nat id"})
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, n := range s.cfg.NATRules {
+		if n.ID == id {
+			s.cfg.NATRules = append(s.cfg.NATRules[:i], s.cfg.NATRules[i+1:]...)
+			if err := config.Save(s.configPath, s.cfg); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]int{"deleted": id})
+			return
+		}
+	}
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "nat rule not found"})
+}
+
+func (s *Server) handleDeleteWGPeer(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, p := range s.cfg.WireGuard.Peers {
+		if p.Name == name {
+			s.cfg.WireGuard.Peers = append(s.cfg.WireGuard.Peers[:i], s.cfg.WireGuard.Peers[i+1:]...)
+			if err := config.Save(s.configPath, s.cfg); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]string{"deleted": name})
+			return
+		}
+	}
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "peer not found"})
+}
+
+func isValidAddrOrAny(s string) bool {
+	if s == "" || s == "any" {
+		return true
+	}
+	if net.ParseIP(s) != nil {
+		return true
+	}
+	_, _, err := net.ParseCIDR(s)
+	return err == nil
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

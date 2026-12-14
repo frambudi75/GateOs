@@ -26,6 +26,7 @@ func RenderNFTables(cfg *config.Config) (string, error) {
 		b.WriteString("    set threat_ips_v4 {\n")
 		b.WriteString("        type ipv4_addr\n")
 		b.WriteString("        flags interval\n")
+		b.WriteString("        auto-merge\n")
 		b.WriteString("        # Populated by feed updater (Spamhaus DROP / Abuse.ch Feodo)\n")
 		b.WriteString("    }\n\n")
 	}
@@ -117,7 +118,12 @@ func RenderNFTables(cfg *config.Config) (string, error) {
 			snatZones[p.DstZone] = true
 		}
 	}
-	for zoneID := range snatZones {
+	zoneIDs := make([]string, 0, len(snatZones))
+	for z := range snatZones {
+		zoneIDs = append(zoneIDs, z)
+	}
+	sort.Strings(zoneIDs)
+	for _, zoneID := range zoneIDs {
 		ifaces := zoneIfaces[zoneID]
 		if len(ifaces) == 0 {
 			continue

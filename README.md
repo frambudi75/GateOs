@@ -1,42 +1,169 @@
-# GateOS
+# GateOS — Network Security Platform
 
-**GateOS** is a Linux-based Next-Generation Firewall OS combining the hardware compatibility and performance of a modern Linux kernel (`nftables`, `systemd-networkd`, `dnsmasq`, `WireGuard`) with a **zone-based policy** model and a responsive **HTTPS Web UI** + **Console TUI**.
+**GateOS** is an independent, Linux-based **Network Security Platform** that unifies stateful firewall policy control, hardware-abstracted network management, threat defense, VPN connectivity, and real-time telemetry in a single appliance-ready system.
+
+> **Positioning:** Built for network administrators, infrastructure engineers, and security developers who want a transparent, modular alternative to proprietary firewall appliances—without moving packet forwarding out of the Linux kernel.
+
+---
+
+## Dashboard & Management Interface
+
+GateOS ships with an embedded **Vue 3 + TypeScript** Web UI (compiled into `gateosd` via `internal/web/dist`) and a loopback **Console TUI** (`gateos-tui`) for initial serial/console recovery.
+
+- **Overview & Live Telemetry:** Real-time CPU/memory, active `conntrack` count, RX/TX interface rates via WebSocket (`/api/v1/monitor/ws`), and Multi-WAN status.
+- **Network & Routing:** Logical port mapping (`port1`, `port2`, ...), 802.1Q VLANs, Static Routing, Policy-Based Routing (PBR), DHCP pools, and DNS resolver/forwarder.
+- **Firewall & Security:** Zone-based IPv4/IPv6 policies, rate/connection limits, DNAT/SNAT, Connection Tracking viewer, Kernel Firewall Event Logs, Threat Intelligence feeds, Suricata IDS/IPS, and Audit Trail.
+
+*(Screenshot note: capture an actual screenshot of the running Web UI at `https://<appliance-ip>:8443` and save it to `docs/assets/dashboard.png` before publishing release announcements.)*
+
+---
 
 ## Key Features
-- **Hardware NIC Auto-Detection:** Discovers physical Ethernet interfaces via Linux `sysfs`, binds them by MAC address to logical ports (`port1`, `port2`, ...), and supports 802.1Q **VLANs**.
-- **Zone-Based Firewall (`nftables`):** Stateful inspection (`inet` family), default-deny inbound WAN, Source NAT (Masquerade), and Destination NAT (Port Forwarding).
-- **Safe Apply & Auto-Rollback:** Dry-run validation (`nft -c -f`) before applying, with a 60-second confirmation timer to prevent admin lockouts.
-- **DHCP Server:** Interface/VLAN DHCP pools, DNS options, and static MAC-to-IP reservations (`dnsmasq`).
-- **Threat & DNS Filtering:** Automated sync for open threat feeds (URLhaus, Phishing Army, StevenBlack, Spamhaus DROP) compiled into `dnsmasq` sinkholes and `nftables` IP sets.
-- **1-Click WireGuard VPN:** Built-in Curve25519 keygen and FortiClient-style `.conf` client provisioning (Full Tunnel / Split Tunnel).
-- **System & Monitoring:** Hybrid Linux PAM / local auth with rate-limiting, auto-generated self-signed TLS, NTP (`systemd-timesyncd`), SNMP (`snmpd`), and Live Telemetry (`/proc/net/dev` & `conntrack`).
-- **Console TUI (`gateos-tui`):** Terminal menu for initial WAN/LAN assignment and IP setup.
 
-## Quick Start (Development on Windows / Linux)
+- **Control Plane / Data Plane Separation:** Go daemon (`gateosd`) validates and compiles configurations; the Linux kernel (`nftables`, `systemd-networkd`, `dnsmasq`, `WireGuard`, `strongSwan`, `Suricata`, `keepalived`) handles all packet forwarding.
+- **Hardware Abstraction Layer:** Discovers physical Ethernet NICs via Linux `sysfs`, filters virtual/VLAN interfaces, binds logical ports by MAC address, and cascades `OSName` changes to child VLANs across hardware swaps.
+- **Zone-Based Stateful Firewall (`nftables`):** Dual-stack IPv4/IPv6 `inet` ruleset, deny-by-default inbound policy, anti-lockout protection for management zones, rate/connection limiting, SNAT masquerade, and DNAT port forwarding.
+- **Transactional Safe Apply & Watchdog Rollback:** Pre-deployment validation (`ValidateFirewall` + `nft -c -f`), staged draft edits, persistent `.rollback.json` snapshots across crashes/reboots, and an independent `gateos-watchdog.timer` systemd unit.
+- **Routing & Multi-WAN:** Static routes, Policy-Based Routing (`[RoutingPolicyRule]`), and Multi-WAN route-metric prioritization.
+- **Threat Defense & VPN:** Automated Threat Intelligence feeds (URLhaus, Phishing Army, StevenBlack, Spamhaus DROP), Suricata IDS/IPS (`af-packet` / `nfqueue`) with EVE JSON security event monitoring, 1-click WireGuard provisioning, and IPsec IKEv2 (`swanctl.conf`).
+- **Authentication, RBAC & Audit Logging:** No shared default password in production—uses Linux PAM (`pamtester`) on appliances or mandatory Initial Administrator Setup with PBKDF2-HMAC-SHA256, SHA-256 hashed persistent sessions, `SameSite=Strict` cookies, `X-CSRF-Token` verification, `admin`/`viewer` RBAC, and immutable JSONL audit logs.
+- **Appliance & Enterprise Readiness:** Checksum-verified backup & restore, VRRP High Availability (`keepalived`), centralized node status reporting, and `-recover` console factory reset.
 
-```bash
-go test ./...
-go run ./cmd/gateosd
+---
+
+## Architecture Overview
+
+```text
++-----------------------------------------------------------------------+
+|                       Control Plane (Go Daemon)                       |
+|  cmd/gateosd  ->  internal/api (REST + WebSocket + RBAC + CSRF)       |
+|               ->  internal/discovery (sysfs NIC -> logical port map)  |
+|               ->  internal/renderer  (nftables, networkd, dnsmasq,    |
+|                                       swanctl, suricata, keepalived)  |
+|               ->  internal/executor  (Safe Apply + Watchdog Rollback) |
++-----------------------------------+-----------------------------------+
+                                    | Atomic Config Deployment
+                                    v
++-----------------------------------------------------------------------+
+|                      Data Plane (Linux Kernel)                        |
+|   nftables (inet filter / ip nat)  |  systemd-networkd (VLAN / PBR)   |
+|   dnsmasq (DHCP + DNS sinkhole)    |  WireGuard / strongSwan / Suricata|
++-----------------------------------------------------------------------+
 ```
 
-Open **`https://localhost:8443`** in your browser.  
-Default dev credentials: `admin` / `gateos` (on Linux with `pamtester`, GateOS authenticates against local Linux users).
+---
 
-## Quick Start (Debian 12 Appliance VM)
+## Supported Platforms & Requirements
 
-1. Build Linux binaries:
+| Target | Architecture | Status |
+|---|---|---|
+| Linux Binary (`gateosd`, `gateos-tui`) | `x86_64` (`amd64`), `ARM64` (`arm64`) | Cross-compiled & unit-tested |
+| Debian 12 (Bookworm) Bare-Metal / VM | `x86_64`, `ARM64` | Installer & image scripts provided (requires target hardware/VM validation) |
+| Hypervisors (KVM/QEMU, Proxmox VE, VMware) | `x86_64` | `.qcow2` / `.vmdk` & live-installer `.iso` builders included |
+
+- **Minimum Requirements:** 1+ vCPU (`amd64` or `arm64`), 512 MB RAM, 4 GB storage (8 GB recommended for logs and threat feeds), and at least 2 Ethernet NICs (1 WAN, 1 LAN) for gateway deployments.
+- **NIC Compatibility:** Hardware-independent MAC-based mapping via Linux `sysfs`; see [Hardware Compatibility Matrix](docs/hardware-matrix.md) for tested kernel drivers (`igb`, `igc`, `ixgbe`, `r8169`, `virtio_net`, `vmxnet3`).
+
+---
+
+## Installation Guide
+
+### Option 1: Debian 12 Bare-Metal / VM Installer
+
+1. Build the Web UI and Linux binaries:
    ```bash
-   GOOS=linux GOARCH=amd64 go build -o bin/gateosd-linux-amd64 ./cmd/gateosd
-   GOOS=linux GOARCH=amd64 go build -o bin/gateos-tui-linux-amd64 ./cmd/gateos-tui
+   ./scripts/build-release.sh
    ```
-2. Run the installer on a Debian 12 VM:
+2. Run the installer as `root` on Debian 12 (Bookworm):
    ```bash
    chmod +x deploy/debian/install.sh
    sudo ./deploy/debian/install.sh
    ```
+3. Access the Web UI at `https://<lan-ip>:8443` and sign in using your Debian Linux user (`root`, `sudo`, or `gateos-admin` group for `admin`; `gateos-viewer` group for `viewer`).
+
+### Option 2: Bootable Installer ISO
+
+Build a bootable Debian 12 live-installer `.iso` on a Debian/Ubuntu host:
+```bash
+sudo apt-get update && sudo apt-get install -y live-build debootstrap xorriso squashfs-tools
+./scripts/build-release.sh
+sudo ./deploy/debian/build-iso.sh amd64
+```
+Or trigger the **Build GateOS ISO** workflow in GitHub Actions to download `live-image-amd64.hybrid.iso` and its `.sha256` checksum.
+
+### Option 3: VM Appliance Image (`.qcow2` / `.vmdk`)
+
+```bash
+./scripts/build-release.sh
+sudo ./deploy/debian/build-vm-image.sh amd64
+```
+
+### Backup, Restore & Recovery Mode
+
+- **Backup & Restore:** Download a checksum-verified bundle via `GET /api/v1/system/backup` and restore via `POST /api/v1/system/restore` (validated against `SHA-256` and `ValidateFirewall` before staging).
+- **Console Recovery Mode:** If an appliance becomes unreachable or misconfigured, run from local console:
+  ```bash
+  sudo gateosd -recover -config /var/lib/gateos/config.json -runtime /run/gateos
+  ```
+  This clears pending/staged transactions and restores a safe factory LAN management configuration while preserving physical NIC discovery.
+
+---
+
+## Quick Start (Development)
+
+Requirements: **Go 1.22+** and **Node.js 20+**.
+
+1. Run backend unit tests:
+   ```bash
+   go test -v ./...
+   ```
+2. (Optional) Rebuild the Vue 3 + TypeScript frontend:
+   ```bash
+   cd frontend && npm install && npm run build && cd ..
+   ```
+3. Start `gateosd` locally (non-Linux hosts run in dry-run mode without modifying host networking):
+   ```bash
+   go run ./cmd/gateosd -config ./dev-data/config.json -runtime ./dev-data/run -feeds ./dev-data/feeds -tls ./dev-data/tls
+   ```
+4. Open **`https://localhost:8443`** in your browser:
+   - On first launch without `pamtester`, GateOS presents the **Initial Administrator Setup** screen to create your first admin account (minimum 8-character password; no hardcoded default password).
+   - For local console TUI testing: `go run ./cmd/gateos-tui`.
+
+---
 
 ## Documentation
-Full architecture, API, database, and deployment docs are available in [`docs/`](docs/readme.md).
+
+- [Architecture Overview](docs/architecture.md)
+- [REST API Reference](docs/api.md)
+- [Deployment Guide](docs/deployment.md)
+- [Hardware Compatibility Matrix](docs/hardware-matrix.md)
+- [Product Roadmap](docs/roadmap.md)
+- [User Guide](docs/user_guide.md)
+
+---
+
+## Security
+
+- GateOS enforces **deny-by-default** WAN firewall policies, **anti-lockout** checks, **rate-limited** authentication, **PBKDF2-HMAC-SHA256** password hashing, **SHA-256** hashed session tokens, `HttpOnly` + `SameSite=Strict` cookies, `X-CSRF-Token` validation on mutations, and RBAC (`admin` / `viewer`).
+- **Reporting Vulnerabilities:** Please do not open public GitHub issues for security vulnerabilities. Report findings privately to the repository maintainers via GitHub Security Advisories or private contact so a fix can be verified before disclosure.
+
+---
+
+## Roadmap
+
+Development follows the phased engineering plan in [docs/roadmap.md](docs/roadmap.md) covering Foundation & Security (**P0**), Network Management (**P1**), Modern UI & Monitoring (**P2**), Advanced Network Security (**P3**), and Appliance & Enterprise Readiness (**P4**).
+
+---
+
+## Contributing
+
+Contributions are welcome:
+1. Fork the repository and create a feature branch.
+2. Ensure backend tests pass (`go test -v ./...`) and frontend type-checks pass (`cd frontend && npm run build`).
+3. Keep changes modular and preserve Control Plane / Data Plane separation.
+
+---
 
 ## License
+
 Licensed under the [MIT License](LICENSE).

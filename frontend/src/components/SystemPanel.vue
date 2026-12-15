@@ -1,0 +1,215 @@
+<script setup lang="ts">
+import { onMounted, reactive, ref } from 'vue'
+import { api } from '../services/api'
+import type { AuditEntry, GateOSConfig, RenderPreview, Role, UserInfo } from '../types/gateos'
+
+const props = defineProps<{
+  cfg: GateOSConfig
+  isAdmin: boolean
+}>()
+
+const emit = defineEmits<{
+  (e: 'refresh'): void
+  (e: 'notify', kind: 'ok' | 'err', msg: string): void
+}>()
+
+const sysForm = reactive({
+  hostname: props.cfg.hostname,
+  timezone: props.cfg.system.timezone,
+  ntpRaw: (props.cfg.system.ntp_servers || []).join(', '),
+  snmpEnabled: props.cfg.system.snmp.enabled,
+  snmpComm: props.cfg.system.snmp.community,
+  snmpCIDR: props.cfg.system.snmp.allowed_cidr || '10.10.1.0/24'
+})
+
+const users = ref<UserInfo[]>([])
+const newUser = reactive({ username: '', password: '', role: 'viewer' as Role })
+const auditEntries = ref<AuditEntry[]>([])
+const preview = ref<RenderPreview | null>(null)
+const diag = reactive({ type: 'ping' as 'ping' | 'dns', target: '1.1.1.1', output: '' })
+
+async function saveSystem() {
+  try {
+    await api.updateSystemSettings(sysForm.hostname, {
+      timezone: sysForm.timezone,
+      ntp_servers: sysForm.ntpRaw.split(',').map((s) => s.trim()).filter(Boolean),
+      snmp: {
+        ...props.cfg.system.snmp,
+        enabled: sysForm.snmpEnabled,
+        community: sysForm.snmpComm,
+        allowed_cidr: sysForm.snmpCIDR
+      }
+    })
+    emit('notify', 'ok', 'System settings saved (staged).')
+    emit('refresh')
+  } catch (e: any) {
+    emit('notify', 'err', e.message)
+  }
+}
+
+async function loadUsers() {
+  if (!props.isAdmin) return
+  try {
+    const res = await api.listUsers()
+    users.value = res.users || []
+  } catch {
+    // PAM-only mode or unauthorized
+  }
+}
+
+async function addUser() {
+  try {
+    await api.upsertUser(newUser.username, newUser.password, newUser.role)
+    newUser.username = ''
+    newUser.password = ''
+    emit('notify', 'ok', 'User saved.')
+    await loadUsers()
+  } catch (e: any) {
+    emit('notify', 'err', e.message)
+  }
+}
+
+async function removeUser(username: string) {
+  try {
+    await api.deleteUser(username)
+    emit('notify', 'ok', `Deleted user ${username}.`)
+    await loadUsers()
+  } catch (e: any) {
+    emit('notify', 'err', e.message)
+  }
+}
+
+async function loadAudit() {
+  try {
+    const res = await api.listAudit(50)
+    auditEntries.value = res.entries || []
+  } catch {
+    // ignore
+  }
+}
+
+async function loadPreview() {
+  try {
+    preview.value = await api.renderPreview()
+  } catch (e: any) {
+    emit('notify', 'err', e.message)
+  }
+}
+
+async function runDiag() {
+  try {
+    const res = await api.runDiagnostics(diag.type, diag.target)
+    diag.output = res.output
+  } catch (e: any) {
+    emit('notify', 'err', e.message)
+  }
+}
+
+async function onImportFile(ev: Event) {
+  const input = ev.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  try {
+    const parsed = JSON.parse(await file.text()) as GateOSConfig
+    await api.importConfig(parsed)
+    emit('notify', 'ok', 'Configuration imported (staged). Click Apply Changes to activate.')
+    emit('refresh')
+  } catch (e: any) {
+    emit('notify', 'err', e.message)
+  } finally {
+    input.value = ''
+  }
+}
+
+onMounted(() => {
+  void loadUsers()
+  void loadAudit()
+})
+</script>
+
+<template>
+  <div class="panel">
+    <div class="panel-head">
+      <h2>System Settings &amp; Backup</h2>
+      <div style="display: flex; gap: 8px;">
+        <a href="/api/v1/config/export" download="gateos-config.json"><button>Export JSON</button></a>
+        <label v-if="isAdmin" style="cursor: pointer;">
+          <span style="display: inline-block; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--bg-elevated); font-weight: 600;">Import JSON</span>
+          <input type="file" accept="application/json" style="display: none;" @change="onImportFile" />
+        </label>
+      </div>
+    </div>
+    <div class="panel-body form-grid">
+      <div class="field"><label>Hostname</label><input v-model="sysForm.hostname" :disabled="!isAdmin" /></div>
+      <div class="field"><label>Timezone</label><input v-model="sysForm.timezone" :disabled="!isAdmin" /></div>
+      <div class="field"><label>NTP Servers</label><input v-model="sysForm.ntpRaw" :disabled="!isAdmin" /></div>
+      <label><input type="checkbox" v-model="sysForm.snmpEnabled" :disabled="!isAdmin" /> Enable SNMP</label>
+      <button v-if="isAdmin" class="primary" @click="saveSystem">Save System</button>
+    </div>
+  </div>
+
+  <div class="panel" v-if="isAdmin">
+    <div class="panel-head"><h2>Users &amp; RBAC</h2></div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Username</th><th>Role</th><th>Created</th><th>Action</th></tr></thead>
+        <tbody>
+          <tr v-for="u in users" :key="u.username">
+            <td class="mono">{{ u.username }}</td>
+            <td><span :class="['badge', u.role === 'admin' ? 'badge-info' : 'badge-muted']">{{ u.role }}</span></td>
+            <td class="mono">{{ u.created_at }}</td>
+            <td><button class="danger" @click="removeUser(u.username)">Delete</button></td>
+          </tr>
+          <tr v-if="!users.length"><td colspan="4" style="color: var(--text-muted);">No local users (or PAM mode active).</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="panel-body form-grid" style="border-top: 1px solid var(--border);">
+      <div class="field"><label>Username</label><input v-model="newUser.username" /></div>
+      <div class="field"><label>Password (min 8 chars)</label><input v-model="newUser.password" type="password" /></div>
+      <div class="field">
+        <label>Role</label>
+        <select v-model="newUser.role"><option value="viewer">viewer</option><option value="admin">admin</option></select>
+      </div>
+      <button class="primary" @click="addUser">Add / Update User</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <h2>Diagnostics &amp; Rendered Config Preview</h2>
+      <button class="cyan" @click="loadPreview">Render nftables.conf</button>
+    </div>
+    <div class="panel-body form-grid">
+      <div class="field">
+        <label>Tool</label>
+        <select v-model="diag.type"><option value="ping">ping</option><option value="dns">dns</option></select>
+      </div>
+      <div class="field"><label>Target</label><input v-model="diag.target" /></div>
+      <button class="primary" @click="runDiag">Run Diagnostic</button>
+    </div>
+    <div v-if="diag.output" class="panel-body"><pre class="code-block">{{ diag.output }}</pre></div>
+    <div v-if="preview" class="panel-body"><pre class="code-block">{{ preview.nftables_conf }}</pre></div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <h2>Administrator Audit Trail</h2>
+      <button @click="loadAudit">Refresh</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Timestamp</th><th>Actor</th><th>Action</th><th>Resource</th><th>Outcome</th></tr></thead>
+        <tbody>
+          <tr v-for="(a, idx) in auditEntries" :key="idx">
+            <td class="mono">{{ a.timestamp }}</td>
+            <td class="mono">{{ a.actor }}</td>
+            <td class="mono">{{ a.action }}</td>
+            <td class="mono">{{ a.resource || '-' }}</td>
+            <td><span :class="['badge', a.outcome === 'success' ? 'badge-ok' : 'badge-warn']">{{ a.outcome }}</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</template>

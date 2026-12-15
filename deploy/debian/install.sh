@@ -43,9 +43,12 @@ install -m 0644 "$SCRIPT_DIR/99-gateos-sysctl.conf" /etc/sysctl.d/99-gateos.conf
 sysctl --system >/dev/null
 
 install -m 0644 "$SCRIPT_DIR/gateosd.service" /etc/systemd/system/gateosd.service
+install -m 0644 "$SCRIPT_DIR/gateos-watchdog.service" /etc/systemd/system/gateos-watchdog.service
+install -m 0644 "$SCRIPT_DIR/gateos-watchdog.timer" /etc/systemd/system/gateos-watchdog.timer
 systemctl daemon-reload
 systemctl enable systemd-networkd
 systemctl enable gateosd
+systemctl enable --now gateos-watchdog.timer
 
 echo "[5/5] Starting GateOS daemon..."
 systemctl restart systemd-networkd

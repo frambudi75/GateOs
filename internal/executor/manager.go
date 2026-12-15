@@ -1,18 +1,27 @@
 package executor
 
 import (
+	"encoding/json"
 	"fmt"
 	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
 	"gateos/internal/config"
 	"gateos/internal/renderer"
 )
+
+type pendingTransaction struct {
+	Snapshot  *config.Config `json:"snapshot"`
+	Applied   *config.Config `json:"applied,omitempty"`
+	AppliedAt time.Time      `json:"applied_at"`
+	ExpiresAt time.Time      `json:"expires_at"`
+}
 
 // ApplyStatus describes the current transaction / rollback state.
 type ApplyStatus struct {
@@ -29,6 +38,7 @@ type Manager struct {
 	configPath     string
 	rollbackDelay  time.Duration
 	snapshot       *config.Config
+	applied        *config.Config
 	pendingConfirm bool
 	expiresAt      time.Time
 	lastAppliedAt  time.Time
@@ -62,7 +72,32 @@ func (m *Manager) ApplyNow(cfg *config.Config) error {
 
 // Apply validates and applies newCfg, keeping prevCfg as a rollback snapshot.
 func (m *Manager) Apply(prevCfg, newCfg *config.Config) (ApplyStatus, error) {
+	m.mu.Lock()
+	wasPending := m.pendingConfirm && m.snapshot != nil
+	var baseline *config.Config
+	if wasPending {
+		baseline = m.snapshot.Clone()
+	} else {
+		baseline = prevCfg.Clone()
+	}
+	m.mu.Unlock()
+
+	now := time.Now()
+	expires := now.Add(m.rollbackDelay)
+	if err := m.writePending(pendingTransaction{
+		Snapshot:  baseline,
+		Applied:   newCfg.Clone(),
+		AppliedAt: now,
+		ExpiresAt: expires,
+	}); err != nil {
+		return m.Status(), fmt.Errorf("persist rollback snapshot: %w", err)
+	}
+
 	if err := m.deploy(newCfg); err != nil {
+		_ = m.deploy(baseline)
+		if !wasPending && m.pendingPath() != "" {
+			_ = os.Remove(m.pendingPath())
+		}
 		return m.Status(), err
 	}
 
@@ -72,10 +107,11 @@ func (m *Manager) Apply(prevCfg, newCfg *config.Config) (ApplyStatus, error) {
 	if m.timer != nil {
 		m.timer.Stop()
 	}
-	m.snapshot = prevCfg.Clone()
+	m.snapshot = baseline
+	m.applied = newCfg.Clone()
 	m.pendingConfirm = true
-	m.lastAppliedAt = time.Now()
-	m.expiresAt = m.lastAppliedAt.Add(m.rollbackDelay)
+	m.lastAppliedAt = now
+	m.expiresAt = expires
 
 	m.timer = time.AfterFunc(m.rollbackDelay, func() {
 		_, _ = m.Rollback()
@@ -87,43 +123,178 @@ func (m *Manager) Apply(prevCfg, newCfg *config.Config) (ApplyStatus, error) {
 // Confirm commits the applied configuration and cancels the rollback timer.
 func (m *Manager) Confirm() ApplyStatus {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	if m.timer != nil {
 		m.timer.Stop()
 		m.timer = nil
 	}
+	committed := m.applied
 	m.pendingConfirm = false
 	m.snapshot = nil
-	return m.statusLocked()
+	m.applied = nil
+	st := m.statusLocked()
+	m.mu.Unlock()
+
+	if committed != nil && m.configPath != "" {
+		_ = config.Save(m.configPath, committed)
+	}
+	m.clearPendingFiles()
+	return st
 }
 
 // Rollback restores the previous snapshot (all services, not only nftables) if a confirmation is pending.
 func (m *Manager) Rollback() (ApplyStatus, error) {
 	m.mu.Lock()
-	if !m.pendingConfirm || m.snapshot == nil {
-		st := m.statusLocked()
-		m.mu.Unlock()
-		return st, nil
+	var restored *config.Config
+	if m.pendingConfirm && m.snapshot != nil {
+		restored = m.snapshot.Clone()
+	} else {
+		tx, err := m.readPending()
+		if err != nil || tx == nil || tx.Snapshot == nil {
+			st := m.statusLocked()
+			m.mu.Unlock()
+			return st, nil
+		}
+		restored = tx.Snapshot.Clone()
 	}
 	if m.timer != nil {
 		m.timer.Stop()
 		m.timer = nil
 	}
-	restored := m.snapshot.Clone()
 	m.pendingConfirm = false
 	m.snapshot = nil
+	m.applied = nil
 	cb := m.onRollback
 	m.mu.Unlock()
 
-	if err := config.Save(m.configPath, restored); err != nil {
-		return m.Status(), err
+	if m.configPath != "" {
+		if err := config.Save(m.configPath, restored); err != nil {
+			return m.Status(), err
+		}
 	}
 	deployErr := m.deploy(restored)
+	m.clearPendingFiles()
 	if cb != nil {
 		cb(restored)
 	}
 	return m.Status(), deployErr
+}
+
+// RecoverPending restores any unconfirmed transaction left on disk after a crash or reboot.
+func (m *Manager) RecoverPending() (*config.Config, bool, error) {
+	if m.pendingPath() == "" {
+		return nil, false, nil
+	}
+	tx, err := m.readPending()
+	if os.IsNotExist(err) {
+		if m.stagedPath() != "" {
+			_ = os.Remove(m.stagedPath())
+		}
+		return nil, false, nil
+	}
+	if err != nil || tx == nil || tx.Snapshot == nil {
+		return nil, false, fmt.Errorf("read pending rollback: %w", err)
+	}
+
+	if err := config.Save(m.configPath, tx.Snapshot); err != nil {
+		return nil, false, err
+	}
+	m.clearPendingFiles()
+	deployErr := m.deploy(tx.Snapshot)
+
+	m.mu.Lock()
+	m.pendingConfirm = false
+	m.snapshot = nil
+	m.applied = nil
+	m.lastAppliedAt = time.Now()
+	cb := m.onRollback
+	m.mu.Unlock()
+
+	if cb != nil {
+		cb(tx.Snapshot.Clone())
+	}
+	return tx.Snapshot.Clone(), true, deployErr
+}
+
+// WatchdogCheck rolls back an expired pending transaction on disk even if the main daemon is hung.
+func (m *Manager) WatchdogCheck() (bool, error) {
+	if m.pendingPath() == "" {
+		return false, nil
+	}
+	tx, err := m.readPending()
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	if err != nil || tx == nil || tx.Snapshot == nil {
+		return false, fmt.Errorf("watchdog read pending: %w", err)
+	}
+	if time.Now().Before(tx.ExpiresAt) {
+		return false, nil
+	}
+
+	if err := config.Save(m.configPath, tx.Snapshot); err != nil {
+		return false, err
+	}
+	m.clearPendingFiles()
+	deployErr := m.deploy(tx.Snapshot)
+	return true, deployErr
+}
+
+func (m *Manager) pendingPath() string {
+	if m.configPath == "" {
+		return ""
+	}
+	return m.configPath + ".rollback.json"
+}
+
+func (m *Manager) stagedPath() string {
+	if m.configPath == "" {
+		return ""
+	}
+	return m.configPath + ".staged.json"
+}
+
+func (m *Manager) writePending(tx pendingTransaction) error {
+	p := m.pendingPath()
+	if p == "" {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(tx, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := p + ".tmp"
+	if err := os.WriteFile(tmp, data, 0600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
+}
+
+func (m *Manager) readPending() (*pendingTransaction, error) {
+	p := m.pendingPath()
+	if p == "" {
+		return nil, os.ErrNotExist
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return nil, err
+	}
+	var tx pendingTransaction
+	if err := json.Unmarshal(data, &tx); err != nil {
+		return nil, err
+	}
+	return &tx, nil
+}
+
+func (m *Manager) clearPendingFiles() {
+	if p := m.pendingPath(); p != "" {
+		_ = os.Remove(p)
+	}
+	if s := m.stagedPath(); s != "" {
+		_ = os.Remove(s)
+	}
 }
 
 // ReloadThreatSet loads the downloaded IP threat feed into the live nftables set.
@@ -188,7 +359,10 @@ func (m *Manager) deploy(cfg *config.Config) error {
 		"dnsmasq.conf":   renderer.RenderDnsmasq(cfg),
 		"timesyncd.conf": renderer.RenderTimesyncd(cfg),
 		"snmpd.conf":     renderer.RenderSNMPd(cfg),
-		"wg0.conf":       renderer.RenderWireGuard(cfg),
+		"wg0.conf":        renderer.RenderWireGuard(cfg),
+		"swanctl.conf":    renderer.RenderIPsec(cfg),
+		"suricata.yaml":   renderer.RenderIDS(cfg),
+		"keepalived.conf": renderer.RenderKeepalived(cfg),
 	}
 	for name, content := range files {
 		if err := os.WriteFile(filepath.Join(m.runtimeDir, name), []byte(content), 0600); err != nil {
@@ -212,7 +386,9 @@ func (m *Manager) deploy(cfg *config.Config) error {
 		}
 	}
 	m.ReloadThreatSet(cfg)
-	m.reloadLinuxServices(cfg, netFiles)
+	if err := m.reloadLinuxServices(cfg, netFiles); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -233,45 +409,89 @@ func writeNetworkd(dir string, netFiles []renderer.NetworkdFile) error {
 	return nil
 }
 
-func (m *Manager) reloadLinuxServices(cfg *config.Config, netFiles []renderer.NetworkdFile) {
+func (m *Manager) reloadLinuxServices(cfg *config.Config, netFiles []renderer.NetworkdFile) error {
+	info, err := os.Stat("/run/systemd/system")
+	hasSystemd := err == nil && info.IsDir()
+
 	if _, err := os.Stat("/etc/systemd/network"); err == nil {
 		if err := writeNetworkd("/etc/systemd/network", netFiles); err != nil {
-			log.Printf("networkd write failed: %v", err)
+			return fmt.Errorf("networkd write failed: %w", err)
 		}
-		_ = exec.Command("networkctl", "reload").Run()
+		if hasSystemd {
+			if _, err := exec.LookPath("networkctl"); err == nil {
+				if out, err := exec.Command("networkctl", "reload").CombinedOutput(); err != nil {
+					return fmt.Errorf("networkctl reload failed: %v (%s)", err, strings.TrimSpace(string(out)))
+				}
+			}
+		}
 	}
-	copyAndRun := func(src, dst string, mode os.FileMode, args ...string) {
+
+	copyConfig := func(src, dst string, mode os.FileMode) error {
 		b, err := os.ReadFile(filepath.Join(m.runtimeDir, src))
 		if err != nil {
-			return
+			return fmt.Errorf("read runtime %s: %w", src, err)
 		}
 		if err := os.WriteFile(dst, b, mode); err != nil {
-			log.Printf("write %s failed: %v", dst, err)
-			return
+			return fmt.Errorf("write %s failed: %w", dst, err)
 		}
-		_ = exec.Command("systemctl", args...).Run()
+		return nil
 	}
+	restartUnit := func(unit string) error {
+		if !hasSystemd {
+			return nil
+		}
+		if out, err := exec.Command("systemctl", "restart", unit).CombinedOutput(); err != nil {
+			return fmt.Errorf("systemctl restart %s failed: %v (%s)", unit, err, strings.TrimSpace(string(out)))
+		}
+		return nil
+	}
+
 	if _, err := os.Stat("/etc/dnsmasq.d"); err == nil {
-		copyAndRun("dnsmasq.conf", "/etc/dnsmasq.d/gateos.conf", 0644, "restart", "dnsmasq")
+		if err := copyConfig("dnsmasq.conf", "/etc/dnsmasq.d/gateos.conf", 0644); err != nil {
+			return err
+		}
+		if err := restartUnit("dnsmasq"); err != nil {
+			return err
+		}
 	}
 	if _, err := os.Stat("/etc/systemd/timesyncd.conf"); err == nil {
-		copyAndRun("timesyncd.conf", "/etc/systemd/timesyncd.conf", 0644, "restart", "systemd-timesyncd")
+		if err := copyConfig("timesyncd.conf", "/etc/systemd/timesyncd.conf", 0644); err != nil {
+			return err
+		}
+		if err := restartUnit("systemd-timesyncd"); err != nil {
+			return err
+		}
 	}
-	if cfg.System.Timezone != "" {
-		_ = exec.Command("timedatectl", "set-timezone", cfg.System.Timezone).Run()
+	if cfg.System.Timezone != "" && hasSystemd {
+		if _, err := exec.LookPath("timedatectl"); err == nil {
+			if out, err := exec.Command("timedatectl", "set-timezone", cfg.System.Timezone).CombinedOutput(); err != nil {
+				return fmt.Errorf("set timezone failed: %v (%s)", err, strings.TrimSpace(string(out)))
+			}
+		}
 	}
 	if cfg.System.SNMP.Enabled {
 		if _, err := os.Stat("/etc/snmp"); err == nil {
-			copyAndRun("snmpd.conf", "/etc/snmp/snmpd.conf", 0644, "restart", "snmpd")
+			if err := copyConfig("snmpd.conf", "/etc/snmp/snmpd.conf", 0644); err != nil {
+				return err
+			}
+			if err := restartUnit("snmpd"); err != nil {
+				return err
+			}
 		}
-	} else {
+	} else if hasSystemd {
 		_ = exec.Command("systemctl", "stop", "snmpd").Run()
 	}
 	if cfg.WireGuard.Enabled {
 		if _, err := os.Stat("/etc/wireguard"); err == nil {
-			copyAndRun("wg0.conf", "/etc/wireguard/wg0.conf", 0600, "restart", "wg-quick@wg0")
+			if err := copyConfig("wg0.conf", "/etc/wireguard/wg0.conf", 0600); err != nil {
+				return err
+			}
+			if err := restartUnit("wg-quick@wg0"); err != nil {
+				return err
+			}
 		}
-	} else {
+	} else if hasSystemd {
 		_ = exec.Command("systemctl", "stop", "wg-quick@wg0").Run()
 	}
+	return nil
 }

@@ -1,0 +1,224 @@
+<script setup lang="ts">
+import { reactive } from 'vue'
+import { api } from '../services/api'
+import type { GateOSConfig } from '../types/gateos'
+
+const props = defineProps<{
+  cfg: GateOSConfig
+  isAdmin: boolean
+}>()
+
+const emit = defineEmits<{
+  (e: 'refresh'): void
+  (e: 'notify', kind: 'ok' | 'err', msg: string): void
+}>()
+
+const pol = reactive({
+  name: '',
+  src_zone: 'LAN',
+  dst_zone: 'WAN',
+  src_addr: 'any',
+  dst_addr: 'any',
+  protocol: 'tcp',
+  portsRaw: '443',
+  action: 'accept' as 'accept' | 'drop' | 'reject',
+  nat: true,
+  log: false
+})
+
+const nat = reactive({
+  name: '',
+  in_interface: 'port1',
+  protocol: 'tcp' as 'tcp' | 'udp',
+  ext_port: 443,
+  int_ip: '10.10.1.50',
+  int_port: 8443
+})
+
+async function addPolicy() {
+  try {
+    const ports = pol.portsRaw
+      .split(',')
+      .map((s) => parseInt(s.trim(), 10))
+      .filter((n) => !Number.isNaN(n) && n > 0)
+
+    await api.addPolicy({
+      name: pol.name || `${pol.src_zone} to ${pol.dst_zone}`,
+      enabled: true,
+      src_zone: pol.src_zone,
+      dst_zone: pol.dst_zone,
+      src_addr: pol.src_addr || 'any',
+      dst_addr: pol.dst_addr || 'any',
+      protocol: pol.protocol,
+      ports: pol.protocol === 'tcp' || pol.protocol === 'udp' ? ports : undefined,
+      action: pol.action,
+      nat: pol.nat,
+      log: pol.log
+    })
+    pol.name = ''
+    emit('notify', 'ok', 'Firewall policy added (staged).')
+    emit('refresh')
+  } catch (e: any) {
+    emit('notify', 'err', e.message)
+  }
+}
+
+async function removePolicy(id: number) {
+  try {
+    await api.deletePolicy(id)
+    emit('notify', 'ok', `Policy #${id} removed (staged).`)
+    emit('refresh')
+  } catch (e: any) {
+    emit('notify', 'err', e.message)
+  }
+}
+
+async function addNAT() {
+  try {
+    await api.addNAT({
+      name: nat.name || `DNAT ${nat.ext_port}`,
+      enabled: true,
+      in_interface: nat.in_interface,
+      protocol: nat.protocol,
+      ext_port: Number(nat.ext_port),
+      int_ip: nat.int_ip,
+      int_port: Number(nat.int_port)
+    })
+    nat.name = ''
+    emit('notify', 'ok', 'NAT rule added (staged).')
+    emit('refresh')
+  } catch (e: any) {
+    emit('notify', 'err', e.message)
+  }
+}
+
+async function removeNAT(id: number) {
+  try {
+    await api.deleteNAT(id)
+    emit('notify', 'ok', `NAT #${id} removed (staged).`)
+    emit('refresh')
+  } catch (e: any) {
+    emit('notify', 'err', e.message)
+  }
+}
+</script>
+
+<template>
+  <div class="panel">
+    <div class="panel-head">
+      <div>
+        <h2>Firewall Policies (Zone-Based, IPv4/IPv6)</h2>
+        <p class="panel-sub">Default policy is deny-by-default; explicit rules are evaluated by priority.</p>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Name</th>
+            <th>Zones</th>
+            <th>Source / Dest</th>
+            <th>Proto / Ports</th>
+            <th>Action</th>
+            <th>NAT</th>
+            <th v-if="isAdmin">Action</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="p in cfg.policies" :key="p.id">
+            <td class="mono">#{{ p.id }}</td>
+            <td>{{ p.name }}</td>
+            <td class="mono">{{ p.src_zone }} → {{ p.dst_zone }}</td>
+            <td class="mono">{{ p.src_addr || 'any' }} → {{ p.dst_addr || 'any' }}</td>
+            <td class="mono">
+              {{ p.protocol }}
+              <span v-if="p.ports?.length">({{ p.ports.join(',') }})</span>
+            </td>
+            <td>
+              <span :class="['badge', p.action === 'accept' ? 'badge-ok' : 'badge-err']">{{ p.action }}</span>
+            </td>
+            <td>{{ p.nat ? 'Masquerade' : '-' }}</td>
+            <td v-if="isAdmin"><button class="danger" @click="removePolicy(p.id)">Delete</button></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div v-if="isAdmin" class="panel-body form-grid" style="border-top: 1px solid var(--border);">
+      <div class="field"><label>Name</label><input v-model="pol.name" placeholder="Allow HTTPS" /></div>
+      <div class="field">
+        <label>Src Zone</label>
+        <select v-model="pol.src_zone"><option v-for="z in cfg.zones" :key="z.id" :value="z.id">{{ z.id }}</option></select>
+      </div>
+      <div class="field">
+        <label>Dst Zone</label>
+        <select v-model="pol.dst_zone"><option v-for="z in cfg.zones" :key="z.id" :value="z.id">{{ z.id }}</option></select>
+      </div>
+      <div class="field"><label>Src IP/CIDR</label><input v-model="pol.src_addr" /></div>
+      <div class="field"><label>Dst IP/CIDR</label><input v-model="pol.dst_addr" /></div>
+      <div class="field">
+        <label>Protocol</label>
+        <select v-model="pol.protocol">
+          <option value="any">any</option>
+          <option value="tcp">tcp</option>
+          <option value="udp">udp</option>
+          <option value="icmp">icmp</option>
+          <option value="icmpv6">icmpv6</option>
+        </select>
+      </div>
+      <div class="field" v-if="pol.protocol === 'tcp' || pol.protocol === 'udp'">
+        <label>Ports (comma-sep)</label>
+        <input v-model="pol.portsRaw" placeholder="80,443" />
+      </div>
+      <div class="field">
+        <label>Action</label>
+        <select v-model="pol.action">
+          <option value="accept">accept</option>
+          <option value="drop">drop</option>
+          <option value="reject">reject</option>
+        </select>
+      </div>
+      <button class="primary" @click="addPolicy">Add Policy</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head"><h2>Port Forwarding (DNAT)</h2></div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>ID</th><th>Name</th><th>In</th><th>Proto</th><th>Ext Port</th><th>Internal Target</th><th v-if="isAdmin">Action</th></tr>
+        </thead>
+        <tbody>
+          <tr v-for="n in cfg.nat_rules || []" :key="n.id">
+            <td class="mono">#{{ n.id }}</td>
+            <td>{{ n.name }}</td>
+            <td class="mono">{{ n.in_interface }}</td>
+            <td class="mono">{{ n.protocol }}</td>
+            <td class="mono">{{ n.ext_port }}</td>
+            <td class="mono">{{ n.int_ip }}:{{ n.int_port }}</td>
+            <td v-if="isAdmin"><button class="danger" @click="removeNAT(n.id)">Delete</button></td>
+          </tr>
+          <tr v-if="!(cfg.nat_rules || []).length">
+            <td :colspan="isAdmin ? 7 : 6" style="color: var(--text-muted);">No DNAT rules configured.</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <div v-if="isAdmin" class="panel-body form-grid" style="border-top: 1px solid var(--border);">
+      <div class="field"><label>Name</label><input v-model="nat.name" placeholder="Web Ingress" /></div>
+      <div class="field">
+        <label>In Interface</label>
+        <select v-model="nat.in_interface"><option v-for="i in cfg.interfaces" :key="i.id" :value="i.id">{{ i.id }}</option></select>
+      </div>
+      <div class="field">
+        <label>Protocol</label>
+        <select v-model="nat.protocol"><option value="tcp">tcp</option><option value="udp">udp</option></select>
+      </div>
+      <div class="field"><label>Ext Port</label><input v-model.number="nat.ext_port" type="number" /></div>
+      <div class="field"><label>Internal IP</label><input v-model="nat.int_ip" /></div>
+      <div class="field"><label>Internal Port</label><input v-model.number="nat.int_port" type="number" /></div>
+      <button class="primary" @click="addNAT">Add DNAT</button>
+    </div>
+  </div>
+</template>

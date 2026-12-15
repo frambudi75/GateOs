@@ -1,0 +1,10 @@
+[Unit]
+Description=Run GateOS Configuration Rollback Watchdog Periodically
+
+[Timer]
+OnBootSec=15s
+OnUnitActiveSec=10s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

@@ -22,13 +22,20 @@ func RenderNetworkd(cfg *config.Config) []NetworkdFile {
 		ifaceByID[iface.ID] = iface
 	}
 
-	// Collect VLANs attached to each parent interface.
+	// Collect active VLANs attached to each parent interface.
 	vlansByParent := make(map[string][]string)
 	for _, iface := range cfg.Interfaces {
+		if iface.Mode == config.ModeDisabled {
+			continue
+		}
 		if iface.VLANID > 0 && iface.ParentID != "" {
 			vlanName := iface.OSName
 			if vlanName == "" {
-				vlanName = fmt.Sprintf("%s.%d", iface.ParentID, iface.VLANID)
+				if parent, ok := ifaceByID[iface.ParentID]; ok && parent.OSName != "" {
+					vlanName = fmt.Sprintf("%s.%d", parent.OSName, iface.VLANID)
+				} else {
+					vlanName = fmt.Sprintf("%s.%d", iface.ParentID, iface.VLANID)
+				}
 			}
 			vlansByParent[iface.ParentID] = append(vlansByParent[iface.ParentID], vlanName)
 
@@ -38,6 +45,35 @@ func RenderNetworkd(cfg *config.Config) []NetworkdFile {
 					vlanName, iface.VLANID),
 			})
 		}
+	}
+
+	var defaultRouteIface string
+	for _, iface := range cfg.Interfaces {
+		if iface.Mode != config.ModeDisabled {
+			defaultRouteIface = iface.ID
+			break
+		}
+	}
+	routesByIface := make(map[string][]config.StaticRoute)
+	for _, r := range cfg.Routes {
+		if !r.Enabled {
+			continue
+		}
+		targetID := r.InterfaceID
+		if targetID == "" {
+			targetID = defaultRouteIface
+		}
+		if targetID != "" {
+			routesByIface[targetID] = append(routesByIface[targetID], r)
+		}
+	}
+
+	pbrByIface := make(map[string][]config.PolicyRoute)
+	for _, pr := range cfg.PolicyRoutes {
+		if !pr.Enabled || pr.InterfaceID == "" {
+			continue
+		}
+		pbrByIface[pr.InterfaceID] = append(pbrByIface[pr.InterfaceID], pr)
 	}
 
 	for _, iface := range cfg.Interfaces {
@@ -59,20 +95,69 @@ func RenderNetworkd(cfg *config.Config) []NetworkdFile {
 		}
 
 		b.WriteString("\n[Network]\n")
+		var dhcpMetric int
+		var staticGatewayWithMetric string
 		switch iface.Mode {
 		case config.ModeDHCP:
 			b.WriteString("DHCP=ipv4\n")
+			if iface.WANPriority > 0 {
+				dhcpMetric = iface.WANPriority * 100
+			}
 		case config.ModeStatic:
 			if iface.IPCIDR != "" {
 				b.WriteString(fmt.Sprintf("Address=%s\n", iface.IPCIDR))
 			}
 			if iface.Gateway != "" {
-				b.WriteString(fmt.Sprintf("Gateway=%s\n", iface.Gateway))
+				if iface.WANPriority > 0 {
+					staticGatewayWithMetric = iface.Gateway
+				} else {
+					b.WriteString(fmt.Sprintf("Gateway=%s\n", iface.Gateway))
+				}
 			}
+		case config.ModePPPoE:
+			b.WriteString("DHCP=no\n")
+			b.WriteString("LinkLocalAddressing=no\n")
+			b.WriteString("ConfigureWithoutCarrier=yes\n")
 		}
 
 		for _, vlanName := range vlansByParent[iface.ID] {
 			b.WriteString(fmt.Sprintf("VLAN=%s\n", vlanName))
+		}
+
+		if dhcpMetric > 0 {
+			b.WriteString(fmt.Sprintf("\n[DHCPv4]\nRouteMetric=%d\n", dhcpMetric))
+		}
+		if staticGatewayWithMetric != "" {
+			b.WriteString("\n[Route]\n")
+			b.WriteString(fmt.Sprintf("Gateway=%s\n", staticGatewayWithMetric))
+			b.WriteString(fmt.Sprintf("Metric=%d\n", iface.WANPriority*100))
+		}
+
+		for _, rt := range routesByIface[iface.ID] {
+			b.WriteString("\n[Route]\n")
+			b.WriteString(fmt.Sprintf("Destination=%s\n", strings.TrimSpace(rt.Destination)))
+			b.WriteString(fmt.Sprintf("Gateway=%s\n", strings.TrimSpace(rt.Gateway)))
+			if rt.Metric > 0 {
+				b.WriteString(fmt.Sprintf("Metric=%d\n", rt.Metric))
+			}
+		}
+
+		for _, pr := range pbrByIface[iface.ID] {
+			b.WriteString("\n[Route]\n")
+			b.WriteString(fmt.Sprintf("Gateway=%s\n", strings.TrimSpace(pr.Gateway)))
+			b.WriteString(fmt.Sprintf("Table=%d\n", pr.Table))
+
+			b.WriteString("\n[RoutingPolicyRule]\n")
+			if pr.SrcCIDR != "" {
+				b.WriteString(fmt.Sprintf("From=%s\n", strings.TrimSpace(pr.SrcCIDR)))
+			}
+			if pr.DstCIDR != "" {
+				b.WriteString(fmt.Sprintf("To=%s\n", strings.TrimSpace(pr.DstCIDR)))
+			}
+			b.WriteString(fmt.Sprintf("Table=%d\n", pr.Table))
+			if pr.Priority > 0 {
+				b.WriteString(fmt.Sprintf("Priority=%d\n", pr.Priority))
+			}
 		}
 
 		if iface.MTU > 0 {

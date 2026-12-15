@@ -1,8 +1,11 @@
 # Binaries & build outputs
 bin/
 *.exe
-gateosd
+/gateosd
 
 # Runtime data
 data/
 *.db
+
+# Frontend dependencies
+frontend/node_modules/

@@ -6,11 +6,11 @@ import (
 	"net/http"
 )
 
-//go:embed index.html
+//go:embed all:dist
 var assets embed.FS
 
 // Handler serves the embedded GateOS Web UI.
 func Handler() http.Handler {
-	sub, _ := fs.Sub(assets, ".")
+	sub, _ := fs.Sub(assets, "dist")
 	return http.FileServer(http.FS(sub))
 }

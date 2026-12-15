@@ -22,6 +22,37 @@ func RenderDnsmasq(cfg *config.Config) string {
 	b.WriteString("domain-needed\n")
 	b.WriteString("bogus-priv\n\n")
 
+	if cfg.DNS.LocalDomain != "" {
+		dom := stripControl(strings.ToLower(cfg.DNS.LocalDomain))
+		if isValidDomain(dom) {
+			b.WriteString(fmt.Sprintf("domain=%s\n", dom))
+			b.WriteString(fmt.Sprintf("local=/%s/\n", dom))
+			b.WriteString("expand-hosts\n")
+		}
+	}
+	if len(cfg.DNS.UpstreamServers) > 0 {
+		b.WriteString("no-resolv\n")
+		for _, srv := range cfg.DNS.UpstreamServers {
+			srv = stripControl(srv)
+			if srv != "" {
+				b.WriteString(fmt.Sprintf("server=%s\n", srv))
+			}
+		}
+	}
+	for _, rec := range cfg.DNS.CustomRecords {
+		if !rec.Enabled {
+			continue
+		}
+		host := stripControl(strings.ToLower(rec.Hostname))
+		ip := stripControl(rec.IP)
+		if isValidDomain(host) && ip != "" {
+			b.WriteString(fmt.Sprintf("address=/%s/%s\n", host, ip))
+		}
+	}
+	if cfg.DNS.LocalDomain != "" || len(cfg.DNS.UpstreamServers) > 0 || len(cfg.DNS.CustomRecords) > 0 {
+		b.WriteString("\n")
+	}
+
 	for _, pool := range cfg.DHCPPools {
 		if !pool.Enabled {
 			continue

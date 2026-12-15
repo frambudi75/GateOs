@@ -1,0 +1,7 @@
+[Unit]
+Description=GateOS Configuration Rollback Watchdog
+After=network-pre.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/gateosd -watchdog -config /var/lib/gateos/config.json -runtime /run/gateos

@@ -565,7 +565,7 @@
         <label for="loginPass">Password</label>
         <input id="loginPass" type="password" autocomplete="current-password" required />
       </div>
-      <button type="submit" class="primary" style="width:100%;">Sign In</button>
+      <button id="loginSubmitBtn" type="submit" class="primary" style="width:100%;">Sign In</button>
       <div id="loginError" class="status-msg error"></div>
     </form>
   </div>
@@ -1127,6 +1127,31 @@
     let statusTimer = null;
     let currentConfig = null;
     let editingIfaceID = null;
+    let csrfToken = '';
+    let needsInitialSetup = false;
+
+    const nativeFetch = window.fetch.bind(window);
+    window.fetch = function(input, init) {
+      const url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+      const opts = init ? Object.assign({}, init) : {};
+      const method = (opts.method || 'GET').toUpperCase();
+      if (url.startsWith('/api/v1/') && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+        const tok = csrfToken || getCookie('gateos_csrf');
+        if (tok) {
+          const headers = new Headers(opts.headers || {});
+          if (!headers.has('X-CSRF-Token')) {
+            headers.set('X-CSRF-Token', tok);
+          }
+          opts.headers = headers;
+        }
+      }
+      return nativeFetch(input, opts);
+    };
+
+    function getCookie(name) {
+      const m = document.cookie.match(new RegExp('(?:^|; )' + name + '=([^;]*)'));
+      return m ? decodeURIComponent(m[1]) : '';
+    }
 
     function toggleSidebar(open) {
       document.getElementById('sidebar').classList.toggle('open', open);
@@ -1744,16 +1769,28 @@
     async function checkAuth() {
       const res = await fetch('/api/v1/auth/status');
       const st = await res.json();
+      needsInitialSetup = Boolean(st.needs_setup);
+      csrfToken = st.csrf_token || getCookie('gateos_csrf') || '';
       if (st.enabled && !st.authenticated) {
         document.getElementById('loginOverlay').classList.add('active');
-        document.getElementById('loginSubtitle').textContent =
-          st.mode === 'linux-pam'
-            ? 'Sign in with your Linux system user.'
-            : 'Dev mode: sign in with admin / gateos.';
+        if (needsInitialSetup) {
+          document.getElementById('loginTitle').textContent = 'Initial Administrator Setup';
+          document.getElementById('loginSubtitle').textContent =
+            'Create the first GateOS administrator account (minimum 8-character password).';
+          document.getElementById('loginSubmitBtn').textContent = 'Create Admin Account';
+        } else {
+          document.getElementById('loginTitle').textContent = 'GateOS Sign In';
+          document.getElementById('loginSubtitle').textContent =
+            st.mode === 'linux-pam'
+              ? 'Sign in with your Linux system user.'
+              : 'Sign in with your GateOS administrator or viewer account.';
+          document.getElementById('loginSubmitBtn').textContent = 'Sign In';
+        }
         return false;
       }
       document.getElementById('loginOverlay').classList.remove('active');
-      document.getElementById('userTag').textContent = `User: ${st.username || 'admin'} (${st.mode || 'local'})`;
+      const roleLabel = st.role ? ` [${st.role}]` : '';
+      document.getElementById('userTag').textContent = `User: ${st.username || 'admin'}${roleLabel} (${st.mode || 'local'})`;
       return true;
     }
 
@@ -1761,7 +1798,8 @@
       e.preventDefault();
       const errEl = document.getElementById('loginError');
       errEl.textContent = '';
-      const res = await fetch('/api/v1/auth/login', {
+      const endpoint = needsInitialSetup ? '/api/v1/auth/setup' : '/api/v1/auth/login';
+      const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1769,10 +1807,13 @@
           password: document.getElementById('loginPass').value
         })
       });
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        errEl.textContent = 'Invalid username or password.';
+        errEl.textContent = data.error || 'Authentication failed.';
         return;
       }
+      csrfToken = data.csrf_token || getCookie('gateos_csrf') || '';
+      needsInitialSetup = false;
       document.getElementById('loginPass').value = '';
       if (await checkAuth()) {
         await loadConfig();
@@ -1782,6 +1823,7 @@
 
     async function logout() {
       await fetch('/api/v1/auth/logout', { method: 'POST' });
+      csrfToken = '';
       await checkAuth();
     }
 

@@ -77,9 +77,10 @@ lb config \
     --architectures "$ARCH" \
     --binary-images iso-hybrid \
     --archive-areas "main non-free-firmware" \
-    --mirror-bootstrap "http://deb.debian.org/debian/" \
-    --mirror-chroot "http://deb.debian.org/debian/" \
-    --mirror-binary "http://deb.debian.org/debian/" \
+    --mirror-bootstrap "http://deb.debian.org/debian" \
+    --mirror-chroot "http://deb.debian.org/debian" \
+    --mirror-binary "http://deb.debian.org/debian" \
+    --linux-packages none \
     --security false \
     --apt-source-archives false \
     --debian-installer live
@@ -93,6 +94,7 @@ cp config/archives/bookworm-security.list.chroot config/archives/bookworm-securi
 mkdir -p config/package-lists
 cat << EOF > config/package-lists/gateos.list.chroot
 ${KERNEL_PKG}
+live-boot
 firmware-linux-free
 nftables
 dnsmasq

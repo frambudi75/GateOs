@@ -13,8 +13,8 @@ echo "[1/3] Building Vue 3 + TypeScript Web UI..."
 
 for arch in amd64 arm64; do
   echo "[2/3] Cross-compiling gateosd & gateos-tui for linux/${arch}..."
-  CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -ldflags "-s -w" -o "$OUT_DIR/gateosd-linux-${arch}" "$ROOT_DIR/cmd/gateosd"
-  CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -ldflags "-s -w" -o "$OUT_DIR/gateos-tui-linux-${arch}" "$ROOT_DIR/cmd/gateos-tui"
+  CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -buildvcs=false -ldflags "-s -w" -o "$OUT_DIR/gateosd-linux-${arch}" "$ROOT_DIR/cmd/gateosd"
+  CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -buildvcs=false -ldflags "-s -w" -o "$OUT_DIR/gateos-tui-linux-${arch}" "$ROOT_DIR/cmd/gateos-tui"
 done
 
 echo "[3/3] Generating SHA-256 release manifest (v${VERSION})..."

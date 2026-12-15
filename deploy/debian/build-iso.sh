@@ -19,7 +19,7 @@ if ! command -v lb >/dev/null 2>&1; then
     echo "[auto] Installing live-build, debootstrap, xorriso, squashfs-tools..."
     apt-get update
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        live-build debootstrap xorriso squashfs-tools curl ca-certificates
+        live-build debootstrap xorriso squashfs-tools curl ca-certificates debian-archive-keyring
 fi
 
 # 2. Ensure Go >= 1.22 is available if Linux binaries are not prebuilt
@@ -61,8 +61,8 @@ if [ ! -f "$ROOT_DIR/bin/gateosd-linux-${ARCH}" ] || [ ! -f "$ROOT_DIR/bin/gateo
     ensure_go
     echo "Building Linux (${ARCH}) binaries using $("$GO_BIN" version)..."
     mkdir -p "$ROOT_DIR/bin"
-    CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" "$GO_BIN" build -ldflags "-s -w" -o "$ROOT_DIR/bin/gateosd-linux-${ARCH}" "$ROOT_DIR/cmd/gateosd"
-    CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" "$GO_BIN" build -ldflags "-s -w" -o "$ROOT_DIR/bin/gateos-tui-linux-${ARCH}" "$ROOT_DIR/cmd/gateos-tui"
+    CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" "$GO_BIN" build -buildvcs=false -ldflags "-s -w" -o "$ROOT_DIR/bin/gateosd-linux-${ARCH}" "$ROOT_DIR/cmd/gateosd"
+    CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" "$GO_BIN" build -buildvcs=false -ldflags "-s -w" -o "$ROOT_DIR/bin/gateos-tui-linux-${ARCH}" "$ROOT_DIR/cmd/gateos-tui"
 fi
 
 rm -rf "$WORKDIR"

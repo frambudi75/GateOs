@@ -9,33 +9,29 @@ on:
 jobs:
   build-iso:
     runs-on: ubuntu-24.04
+    container:
+      image: debian:bookworm
+      options: --privileged
     steps:
+      - name: Install base tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            git curl ca-certificates live-build debootstrap xorriso squashfs-tools
+
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: '1.22'
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Run Go unit tests
-        run: go test -v ./...
-
-      - name: Build Web UI and Linux binaries
-        run: ./scripts/build-release.sh
-
-      - name: Install live-build dependencies
+      - name: Run Go unit tests and build release
         run: |
-          sudo apt-get update
-          sudo apt-get install -y live-build debootstrap xorriso squashfs-tools
+          curl -fsSL https://go.dev/dl/go1.22.12.linux-amd64.tar.gz | tar -C /usr/local -xz
+          export PATH="/usr/local/go/bin:$PATH"
+          go test -v ./...
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -ldflags "-s -w" -o bin/gateosd-linux-amd64 ./cmd/gateosd
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -buildvcs=false -ldflags "-s -w" -o bin/gateos-tui-linux-amd64 ./cmd/gateos-tui
 
       - name: Build Debian 12 GateOS ISO
-        run: sudo ./deploy/debian/build-iso.sh amd64
+        run: bash ./deploy/debian/build-iso.sh amd64
 
       - name: Upload ISO artifact
         uses: actions/upload-artifact@v4

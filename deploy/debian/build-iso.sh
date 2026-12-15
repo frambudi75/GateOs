@@ -14,6 +14,15 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORKDIR="${ROOT_DIR}/build-iso"
 GO_VERSION="1.22.12"
 
+# If running on Ubuntu's legacy live-build 3.0~ and Docker is available, delegate to debian:bookworm
+# so native Debian 12 live-build runs cleanly with full --debian-installer live support.
+if [ ! -f /.dockerenv ] && command -v docker >/dev/null 2>&1; then
+    if ! command -v lb >/dev/null 2>&1 || lb --version 2>/dev/null | grep -q '^3\.0~'; then
+        echo "[auto] Delegating ISO build to debian:bookworm container (native Debian 12 live-build)..."
+        exec docker run --rm --privileged -v "$ROOT_DIR":/src -w /src debian:bookworm bash ./deploy/debian/build-iso.sh "$ARCH"
+    fi
+fi
+
 # 1. Auto-install live-build and Debian keyring if missing
 if ! command -v lb >/dev/null 2>&1 || [ ! -f /usr/share/keyrings/debian-archive-keyring.gpg ]; then
     echo "[auto] Installing live-build, debootstrap, xorriso, squashfs-tools, debian-archive-keyring..."

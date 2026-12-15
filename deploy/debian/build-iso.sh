@@ -24,11 +24,12 @@ if [ ! -f /.dockerenv ] && command -v docker >/dev/null 2>&1; then
 fi
 
 # 1. Auto-install live-build and Debian keyring if missing
-if ! command -v lb >/dev/null 2>&1 || [ ! -f /usr/share/keyrings/debian-archive-keyring.gpg ]; then
-    echo "[auto] Installing live-build, debootstrap, xorriso, squashfs-tools, debian-archive-keyring..."
+if ! command -v lb >/dev/null 2>&1 || ! command -v cpio >/dev/null 2>&1 || [ ! -f /usr/share/keyrings/debian-archive-keyring.gpg ]; then
+    echo "[auto] Installing live-build, debootstrap, xorriso, squashfs-tools, cpio, debian-archive-keyring..."
     apt-get update
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        live-build debootstrap xorriso squashfs-tools curl ca-certificates debian-archive-keyring
+        live-build debootstrap xorriso squashfs-tools curl ca-certificates debian-archive-keyring \
+        cpio wget dosfstools mtools isolinux syslinux-utils
 fi
 
 # 2. Ensure Go >= 1.22 is available if Linux binaries are not prebuilt

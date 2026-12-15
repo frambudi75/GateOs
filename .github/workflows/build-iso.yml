@@ -17,7 +17,8 @@ jobs:
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-            git curl ca-certificates live-build debootstrap xorriso squashfs-tools
+            git curl ca-certificates live-build debootstrap xorriso squashfs-tools \
+            cpio wget dosfstools mtools isolinux syslinux-utils
 
       - name: Checkout repository
         uses: actions/checkout@v4

@@ -1,0 +1,46 @@
+name: Build GateOS ISO
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-iso:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run Go unit tests
+        run: go test -v ./...
+
+      - name: Build Web UI and Linux binaries
+        run: ./scripts/build-release.sh
+
+      - name: Install live-build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y live-build debootstrap xorriso squashfs-tools
+
+      - name: Build Debian 12 GateOS ISO
+        run: sudo ./deploy/debian/build-iso.sh amd64
+
+      - name: Upload ISO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gateos-debian12-amd64-iso
+          path: |
+            build-iso/live-image-amd64.hybrid.iso
+            build-iso/live-image-amd64.hybrid.iso.sha256

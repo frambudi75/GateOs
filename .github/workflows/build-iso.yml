@@ -16,9 +16,10 @@ jobs:
       - name: Install base tools
         run: |
           apt-get update
-          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+          DEBIAN_FRONTEND=noninteractive apt-get install -y \
             git curl ca-certificates live-build debootstrap xorriso squashfs-tools \
-            cpio wget dosfstools mtools isolinux syslinux-utils
+            cpio wget dosfstools mtools isolinux syslinux-common syslinux-utils uuid-runtime xz-utils \
+            grub-common grub-pc-bin grub-efi-amd64-bin
 
       - name: Checkout repository
         uses: actions/checkout@v4

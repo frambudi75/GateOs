@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# GateOS Debian 12 (Bookworm) Bootable Installer ISO Builder (using live-build)
+# GateOS Debian 12 (Bookworm) Bootable Installer ISO Builder (fully automatic)
 # Run on a Debian/Ubuntu host with: sudo ./deploy/debian/build-iso.sh [amd64|arm64]
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -9,14 +9,48 @@ if [ "$(id -u)" -ne 0 ]; then
     exit 1
 fi
 
-if ! command -v lb >/dev/null 2>&1; then
-    echo "Error: live-build ('lb') not found. Install with: sudo apt-get install -y live-build"
-    exit 1
-fi
-
 ARCH="${1:-amd64}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORKDIR="${ROOT_DIR}/build-iso"
+GO_VERSION="1.22.12"
+
+# 1. Auto-install live-build dependencies if missing
+if ! command -v lb >/dev/null 2>&1; then
+    echo "[auto] Installing live-build, debootstrap, xorriso, squashfs-tools..."
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        live-build debootstrap xorriso squashfs-tools curl ca-certificates
+fi
+
+# 2. Ensure Go >= 1.22 is available if Linux binaries are not prebuilt
+ensure_go() {
+    local host_arch
+    case "$(uname -m)" in
+        x86_64|amd64) host_arch="amd64" ;;
+        aarch64|arm64) host_arch="arm64" ;;
+        *) echo "Unsupported host architecture: $(uname -m)"; exit 1 ;;
+    esac
+
+    if command -v go >/dev/null 2>&1; then
+        local ver minor
+        ver="$(go version | awk '{print $3}' | sed 's/^go//')"
+        minor="$(echo "$ver" | cut -d. -f2)"
+        if [ "${minor:-0}" -ge 22 ]; then
+            GO_BIN="$(command -v go)"
+            return 0
+        fi
+        echo "[auto] Host Go ($ver) is older than 1.22; fetching Go ${GO_VERSION}..."
+    else
+        echo "[auto] Go not found; fetching Go ${GO_VERSION}..."
+    fi
+
+    local go_tmp="/tmp/gateos-go-${GO_VERSION}"
+    if [ ! -x "${go_tmp}/go/bin/go" ]; then
+        mkdir -p "$go_tmp"
+        curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-${host_arch}.tar.gz" | tar -C "$go_tmp" -xz
+    fi
+    GO_BIN="${go_tmp}/go/bin/go"
+}
 
 if [ ! -f "$ROOT_DIR/internal/web/dist/index.html" ] && command -v npm >/dev/null 2>&1; then
     echo "Building Vue 3 + TypeScript Web UI..."
@@ -24,10 +58,11 @@ if [ ! -f "$ROOT_DIR/internal/web/dist/index.html" ] && command -v npm >/dev/nul
 fi
 
 if [ ! -f "$ROOT_DIR/bin/gateosd-linux-${ARCH}" ] || [ ! -f "$ROOT_DIR/bin/gateos-tui-linux-${ARCH}" ]; then
-    echo "Building Linux (${ARCH}) binaries..."
+    ensure_go
+    echo "Building Linux (${ARCH}) binaries using $("$GO_BIN" version)..."
     mkdir -p "$ROOT_DIR/bin"
-    CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -ldflags "-s -w" -o "$ROOT_DIR/bin/gateosd-linux-${ARCH}" "$ROOT_DIR/cmd/gateosd"
-    CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" go build -ldflags "-s -w" -o "$ROOT_DIR/bin/gateos-tui-linux-${ARCH}" "$ROOT_DIR/cmd/gateos-tui"
+    CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" "$GO_BIN" build -ldflags "-s -w" -o "$ROOT_DIR/bin/gateosd-linux-${ARCH}" "$ROOT_DIR/cmd/gateosd"
+    CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" "$GO_BIN" build -ldflags "-s -w" -o "$ROOT_DIR/bin/gateos-tui-linux-${ARCH}" "$ROOT_DIR/cmd/gateos-tui"
 fi
 
 rm -rf "$WORKDIR"

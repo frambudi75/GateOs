@@ -14,9 +14,9 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORKDIR="${ROOT_DIR}/build-iso"
 GO_VERSION="1.22.12"
 
-# 1. Auto-install live-build dependencies if missing
-if ! command -v lb >/dev/null 2>&1; then
-    echo "[auto] Installing live-build, debootstrap, xorriso, squashfs-tools..."
+# 1. Auto-install live-build and Debian keyring if missing
+if ! command -v lb >/dev/null 2>&1 || [ ! -f /usr/share/keyrings/debian-archive-keyring.gpg ]; then
+    echo "[auto] Installing live-build, debootstrap, xorriso, squashfs-tools, debian-archive-keyring..."
     apt-get update
     DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         live-build debootstrap xorriso squashfs-tools curl ca-certificates debian-archive-keyring
@@ -72,10 +72,16 @@ cd "$WORKDIR"
 KERNEL_PKG="linux-image-${ARCH}"
 
 lb config \
+    --mode debian \
     --distribution bookworm \
     --architectures "$ARCH" \
     --binary-images iso-hybrid \
     --archive-areas "main non-free-firmware" \
+    --mirror-bootstrap "http://deb.debian.org/debian/" \
+    --mirror-chroot "http://deb.debian.org/debian/" \
+    --mirror-chroot-security "http://security.debian.org/debian-security/" \
+    --mirror-binary "http://deb.debian.org/debian/" \
+    --mirror-binary-security "http://security.debian.org/debian-security/" \
     --debian-installer live
 
 mkdir -p config/package-lists

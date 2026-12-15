@@ -79,10 +79,16 @@ lb config \
     --archive-areas "main non-free-firmware" \
     --mirror-bootstrap "http://deb.debian.org/debian/" \
     --mirror-chroot "http://deb.debian.org/debian/" \
-    --mirror-chroot-security "http://security.debian.org/debian-security/" \
     --mirror-binary "http://deb.debian.org/debian/" \
-    --mirror-binary-security "http://security.debian.org/debian-security/" \
+    --security false \
+    --apt-source-archives false \
     --debian-installer live
+
+mkdir -p config/archives
+cat << 'EOF' > config/archives/bookworm-security.list.chroot
+deb http://security.debian.org/debian-security bookworm-security main non-free-firmware
+EOF
+cp config/archives/bookworm-security.list.chroot config/archives/bookworm-security.list.binary
 
 mkdir -p config/package-lists
 cat << EOF > config/package-lists/gateos.list.chroot

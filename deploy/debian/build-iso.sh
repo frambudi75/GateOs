@@ -70,6 +70,11 @@ mkdir -p "$WORKDIR"
 cd "$WORKDIR"
 
 KERNEL_PKG="linux-image-${ARCH}"
+DI_MODE="live"
+if lb --version 2>/dev/null | grep -q '^3\.0~'; then
+    echo "[auto] Detected legacy Ubuntu live-build 3.0~; using --debian-installer false to avoid Contents-${ARCH}.gz 404"
+    DI_MODE="false"
+fi
 
 lb config \
     --mode debian \
@@ -83,7 +88,7 @@ lb config \
     --linux-packages none \
     --security false \
     --apt-source-archives false \
-    --debian-installer live
+    --debian-installer "$DI_MODE"
 
 mkdir -p config/archives
 cat << 'EOF' > config/archives/bookworm-security.list.chroot

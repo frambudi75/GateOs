@@ -113,6 +113,8 @@ libpam0g
 pamtester
 snmpd
 keepalived
+isolinux
+syslinux-common
 EOF
 
 mkdir -p config/includes.chroot/usr/local/bin
@@ -134,6 +136,15 @@ cat << 'EOF' > config/hooks/live/01-enable-gateos.hook.chroot
 set -e
 mkdir -p /var/lib/gateos/feeds /var/lib/gateos/tls /run/gateos
 chmod 0700 /var/lib/gateos/tls
+if [ -f /usr/lib/ISOLINUX/isolinux.bin ] && [ ! -e /usr/lib/syslinux/isolinux.bin ]; then
+    mkdir -p /usr/lib/syslinux
+    ln -sf /usr/lib/ISOLINUX/isolinux.bin /usr/lib/syslinux/isolinux.bin
+fi
+if [ -d /usr/lib/syslinux/modules/bios ]; then
+    for f in /usr/lib/syslinux/modules/bios/*.c32; do
+        [ -e "$f" ] && ln -sf "$f" /usr/lib/syslinux/
+    done
+fi
 systemctl enable systemd-networkd
 systemctl enable gateosd
 systemctl enable gateos-watchdog.timer

@@ -114,6 +114,14 @@ func TestRenderDnsmasqDNSConfig(t *testing.T) {
 	}
 }
 
+func TestRenderDnsmasqSkipsUnboundInterface(t *testing.T) {
+	cfg := config.DefaultConfig() // port2 has empty OSName and MAC by default
+	out := RenderDnsmasq(cfg)
+	if strings.Contains(out, "interface=port2") {
+		t.Fatalf("expected unbound port2 DHCP pool to be skipped in dnsmasq.conf:\n%s", out)
+	}
+}
+
 func TestRenderIPsecIDSAndAdvancedPolicy(t *testing.T) {
 	cfg := config.DefaultConfig()
 	cfg.Interfaces[0].OSName = "enp1s0"

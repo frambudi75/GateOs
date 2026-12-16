@@ -53,9 +53,19 @@ func RenderDnsmasq(cfg *config.Config) string {
 		b.WriteString("\n")
 	}
 
+	ifaceByID := make(map[string]config.Interface, len(cfg.Interfaces))
+	for _, iface := range cfg.Interfaces {
+		ifaceByID[iface.ID] = iface
+	}
+
 	for _, pool := range cfg.DHCPPools {
 		if !pool.Enabled {
 			continue
+		}
+		if iface, ok := ifaceByID[pool.InterfaceID]; ok {
+			if iface.Mode == config.ModeDisabled || (iface.OSName == "" && iface.MAC == "") {
+				continue
+			}
 		}
 		osName := ifaceOSName[pool.InterfaceID]
 		if osName == "" {

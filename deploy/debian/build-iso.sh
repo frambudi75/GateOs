@@ -124,6 +124,8 @@ curl
 ca-certificates
 libpam0g
 pamtester
+sudo
+openssh-server
 snmpd
 keepalived
 isolinux
@@ -149,6 +151,8 @@ cat << 'EOF' > config/hooks/live/01-enable-gateos.hook.chroot
 set -e
 mkdir -p /var/lib/gateos/feeds /var/lib/gateos/tls /run/gateos
 chmod 0700 /var/lib/gateos/tls
+groupadd -f gateos-admin
+groupadd -f gateos-viewer
 if [ -f /usr/lib/ISOLINUX/isolinux.bin ] && [ ! -e /usr/lib/syslinux/isolinux.bin ]; then
     mkdir -p /usr/lib/syslinux
     ln -sf /usr/lib/ISOLINUX/isolinux.bin /usr/lib/syslinux/isolinux.bin

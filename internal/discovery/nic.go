@@ -124,6 +124,8 @@ func MapNICsToConfig(cfg *config.Config, nics []PhysicalNIC) {
 	}
 
 	// Second pass: bind unbound default ports (e.g., port1, port2 on first boot).
+	firstBootSingleNIC := len(nics) == 1 && len(cfg.Interfaces) >= 2 &&
+		cfg.Interfaces[0].MAC == "" && cfg.Interfaces[1].MAC == ""
 	for i := range cfg.Interfaces {
 		if cfg.Interfaces[i].MAC != "" || cfg.Interfaces[i].VLANID > 0 {
 			continue
@@ -135,6 +137,10 @@ func MapNICsToConfig(cfg *config.Config, nics []PhysicalNIC) {
 			cfg.Interfaces[i].MAC = nic.MAC
 			cfg.Interfaces[i].OSName = nic.OSName
 			cfg.Interfaces[i].Driver = nic.Driver
+			if firstBootSingleNIC && i == 0 {
+				// Avoid locking out Web UI / SSH when appliance boots with only 1 physical NIC.
+				cfg.Interfaces[i].Zone = "LAN"
+			}
 			usedMAC[nic.MAC] = true
 			break
 		}

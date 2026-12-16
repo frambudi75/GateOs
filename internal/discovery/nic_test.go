@@ -115,3 +115,14 @@ func TestMapNICsHardwareMigrationAndVLANSync(t *testing.T) {
 		t.Fatalf("expected extra NIC registered as port3, got %+v", cfg.Interfaces)
 	}
 }
+
+func TestMapNICsSingleNICFirstBootNoLockout(t *testing.T) {
+	cfg := config.DefaultConfig()
+	nics := []PhysicalNIC{
+		{OSName: "ens18", MAC: "bc:24:11:1c:1d:0a", Driver: "virtio_net"},
+	}
+	MapNICsToConfig(cfg, nics)
+	if cfg.Interfaces[0].Zone != "LAN" || cfg.Interfaces[0].OSName != "ens18" {
+		t.Fatalf("expected single-NIC first boot to assign port1 to LAN, got %+v", cfg.Interfaces[0])
+	}
+}

@@ -418,9 +418,15 @@ func (m *Manager) reloadLinuxServices(cfg *config.Config, netFiles []renderer.Ne
 			return fmt.Errorf("networkd write failed: %w", err)
 		}
 		if hasSystemd {
+			ensureNetworkdOwnership()
 			if _, err := exec.LookPath("networkctl"); err == nil {
 				if out, err := exec.Command("networkctl", "reload").CombinedOutput(); err != nil {
 					return fmt.Errorf("networkctl reload failed: %v (%s)", err, strings.TrimSpace(string(out)))
+				}
+				for _, iface := range cfg.Interfaces {
+					if iface.Mode != config.ModeDisabled && iface.OSName != "" {
+						_ = exec.Command("networkctl", "reconfigure", iface.OSName).Run()
+					}
 				}
 			}
 		}
@@ -515,4 +521,24 @@ func (m *Manager) reloadLinuxServices(cfg *config.Config, netFiles []renderer.Ne
 		}
 	}
 	return nil
+}
+
+// ensureNetworkdOwnership prevents Debian installer's ifupdown/dhclient from fighting systemd-networkd.
+func ensureNetworkdOwnership() {
+	const ifacesPath = "/etc/network/interfaces"
+	b, err := os.ReadFile(ifacesPath)
+	if err != nil {
+		return
+	}
+	content := string(b)
+	if !strings.Contains(content, "dhcp") && !strings.Contains(content, "static") && !strings.Contains(content, "allow-hotplug") {
+		return
+	}
+	if _, err := os.Stat(ifacesPath + ".gateos.bak"); os.IsNotExist(err) {
+		_ = os.WriteFile(ifacesPath+".gateos.bak", b, 0644)
+	}
+	loOnly := "# Managed by GateOS (systemd-networkd)\nauto lo\niface lo inet loopback\n"
+	if err := os.WriteFile(ifacesPath, []byte(loOnly), 0644); err == nil {
+		_ = exec.Command("pkill", "dhclient").Run()
+	}
 }

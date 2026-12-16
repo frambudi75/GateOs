@@ -12,7 +12,7 @@ Semua perubahan penting pada proyek GateOS dicatat di file ini. Format mengikuti
 
 ### Fixed
 - **Updater Recovery & RBAC Hardening**: membuat backup binary `.bak` secara otomatis sebelum self-update serta menambahkan unit test regresi RBAC, secret redaction, dan recovery (`security_hardening_test.go`).
-- **ISO Suricata Packaging (`build-iso.sh`)**: menambahkan repository `bookworm-backports` dengan pinning `suricata*` agar paket `suricata` dapat terpasang saat build ISO Debian 12.
+- **ISO Suricata & Kernel Tuning (`build-iso.sh`, `99-gateos-sysctl.conf`)**: menginstal `suricata` via `apt-get install -t bookworm-backports` di chroot hook (menghindari konflik dependensi pin), selalu mem-build ulang binary terbaru saat membuat ISO, memuat modul `nf_conntrack`, serta menambahkan tuning `nf_conntrack_max=262144`, `tcp_syncookies=1`, `somaxconn=4096`, dan `netdev_max_backlog=16384`.
 - **UI Panel Separation**: memisahkan panel *Local DNS Host Overrides* dari *DNS Resolver & Forwarders*.
 
 ---

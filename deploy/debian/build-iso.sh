@@ -68,12 +68,16 @@ if [ ! -f "$ROOT_DIR/internal/web/dist/index.html" ] && command -v npm >/dev/nul
     (cd "$ROOT_DIR/frontend" && npm ci && npm run build)
 fi
 
-if [ ! -f "$ROOT_DIR/bin/gateosd-linux-${ARCH}" ] || [ ! -f "$ROOT_DIR/bin/gateos-tui-linux-${ARCH}" ]; then
+if [ "${SKIP_BUILD:-0}" != "1" ] || [ ! -f "$ROOT_DIR/bin/gateosd-linux-${ARCH}" ] || [ ! -f "$ROOT_DIR/bin/gateos-tui-linux-${ARCH}" ]; then
     ensure_go
     echo "Building Linux (${ARCH}) binaries using $("$GO_BIN" version)..."
     mkdir -p "$ROOT_DIR/bin"
     BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" "$GO_BIN" build -buildvcs=false -ldflags "-s -w -X gateos/internal/version.BuildDate=${BUILD_DATE}" -o "$ROOT_DIR/bin/gateosd-linux-${ARCH}" "$ROOT_DIR/cmd/gateosd"
+    LDFLAGS="-s -w -X gateos/internal/version.BuildDate=${BUILD_DATE}"
+    if [ -n "${GATEOS_VERSION:-}" ]; then
+        LDFLAGS="${LDFLAGS} -X gateos/internal/version.Version=${GATEOS_VERSION}"
+    fi
+    CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" "$GO_BIN" build -buildvcs=false -ldflags "$LDFLAGS" -o "$ROOT_DIR/bin/gateosd-linux-${ARCH}" "$ROOT_DIR/cmd/gateosd"
     CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" "$GO_BIN" build -buildvcs=false -ldflags "-s -w" -o "$ROOT_DIR/bin/gateos-tui-linux-${ARCH}" "$ROOT_DIR/cmd/gateos-tui"
 fi
 
@@ -113,11 +117,7 @@ cp config/archives/bookworm-security.list.chroot config/archives/bookworm-securi
 cat << 'EOF' > config/archives/bookworm-backports.list.chroot
 deb http://deb.debian.org/debian bookworm-backports main non-free-firmware
 EOF
-cat << 'EOF' > config/archives/bookworm-backports.pref.chroot
-Package: suricata*
-Pin: release n=bookworm-backports
-Pin-Priority: 500
-EOF
+cp config/archives/bookworm-backports.list.chroot config/archives/bookworm-backports.list.binary
 
 mkdir -p config/package-lists
 cat << EOF > config/package-lists/gateos.list.chroot
@@ -138,7 +138,6 @@ sudo
 openssh-server
 snmpd
 keepalived
-suricata
 isolinux
 syslinux-common
 EOF
@@ -146,6 +145,7 @@ EOF
 mkdir -p config/includes.chroot/usr/local/bin
 mkdir -p config/includes.chroot/etc/systemd/system
 mkdir -p config/includes.chroot/etc/sysctl.d
+mkdir -p config/includes.chroot/etc/modules-load.d
 
 cp "$ROOT_DIR/bin/gateosd-linux-${ARCH}" config/includes.chroot/usr/local/bin/gateosd
 cp "$ROOT_DIR/bin/gateos-tui-linux-${ARCH}" config/includes.chroot/usr/local/bin/gateos-tui
@@ -155,6 +155,7 @@ cp "$ROOT_DIR/deploy/debian/gateosd.service" config/includes.chroot/etc/systemd/
 cp "$ROOT_DIR/deploy/debian/gateos-watchdog.service" config/includes.chroot/etc/systemd/system/gateos-watchdog.service
 cp "$ROOT_DIR/deploy/debian/gateos-watchdog.timer" config/includes.chroot/etc/systemd/system/gateos-watchdog.timer
 cp "$ROOT_DIR/deploy/debian/99-gateos-sysctl.conf" config/includes.chroot/etc/sysctl.d/99-gateos.conf
+printf "nf_conntrack\n" > config/includes.chroot/etc/modules-load.d/gateos.conf
 
 mkdir -p config/hooks/live
 cat << 'EOF' > config/hooks/live/01-enable-gateos.hook.chroot
@@ -164,6 +165,10 @@ mkdir -p /var/lib/gateos/feeds /var/lib/gateos/tls /run/gateos
 chmod 0700 /var/lib/gateos/tls
 groupadd -f gateos-admin
 groupadd -f gateos-viewer
+if ! dpkg -s suricata >/dev/null 2>&1; then
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -t bookworm-backports --no-install-recommends suricata
+fi
 if [ -f /usr/lib/ISOLINUX/isolinux.bin ] && [ ! -e /usr/lib/syslinux/isolinux.bin ]; then
     mkdir -p /usr/lib/syslinux
     ln -sf /usr/lib/ISOLINUX/isolinux.bin /usr/lib/syslinux/isolinux.bin

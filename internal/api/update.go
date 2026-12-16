@@ -51,7 +51,10 @@ type updateCheckResult struct {
 	Message         string `json:"message,omitempty"`
 }
 
-var githubAPIBase = "https://api.github.com"
+var (
+	githubAPIBase = "https://api.github.com"
+	githubWebBase = "https://github.com"
+)
 
 func normalizeVer(v string) string {
 	return strings.TrimPrefix(strings.TrimSpace(v), "v")
@@ -99,6 +102,9 @@ func fetchLatestGitHubRelease(repo string) (*ghRelease, int, error) {
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, http.StatusNotFound, nil
 	}
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
+		return fetchLatestGitHubReleaseViaRedirect(repo)
+	}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return nil, resp.StatusCode, fmt.Errorf("github api %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
@@ -109,6 +115,81 @@ func fetchLatestGitHubRelease(repo string) (*ghRelease, int, error) {
 		return nil, resp.StatusCode, err
 	}
 	return &rel, http.StatusOK, nil
+}
+
+// fetchLatestGitHubReleaseViaRedirect avoids api.github.com rate limits by
+// following /releases/latest HTTP 302 Location -> /releases/tag/<tag>.
+func fetchLatestGitHubReleaseViaRedirect(repo string) (*ghRelease, int, error) {
+	noRedirectClient := &http.Client{
+		Timeout: 15 * time.Second,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	latestURL := fmt.Sprintf("%s/%s/releases/latest", strings.TrimRight(githubWebBase, "/"), repo)
+	req, err := http.NewRequest(http.MethodGet, latestURL, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	req.Header.Set("User-Agent", "GateOS-Updater/"+version.Version)
+
+	resp, err := noRedirectClient.Do(req)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, http.StatusNotFound, nil
+	}
+	loc := resp.Header.Get("Location")
+	idx := strings.LastIndex(loc, "/releases/tag/")
+	if idx == -1 {
+		return nil, http.StatusNotFound, nil
+	}
+	tag := strings.TrimSpace(loc[idx+len("/releases/tag/"):])
+	if tag == "" {
+		return nil, http.StatusNotFound, nil
+	}
+
+	assetName := fmt.Sprintf("gateosd-%s-%s", runtime.GOOS, runtime.GOARCH)
+	dlURL := fmt.Sprintf("%s/%s/releases/download/%s/%s", strings.TrimRight(githubWebBase, "/"), repo, tag, assetName)
+	shaURL := fmt.Sprintf("%s/%s/releases/download/%s/checksums.txt", strings.TrimRight(githubWebBase, "/"), repo, tag)
+
+	rel := &ghRelease{
+		TagName: tag,
+		Name:    "GateOS " + tag,
+		HTMLURL: fmt.Sprintf("%s/%s/releases/tag/%s", strings.TrimRight(githubWebBase, "/"), repo, tag),
+		Assets:  []ghReleaseAsset{},
+	}
+
+	headClient := &http.Client{Timeout: 10 * time.Second}
+	if hReq, err := http.NewRequest(http.MethodHead, dlURL, nil); err == nil {
+		hReq.Header.Set("User-Agent", "GateOS-Updater/"+version.Version)
+		if hResp, err := headClient.Do(hReq); err == nil {
+			_ = hResp.Body.Close()
+			if hResp.StatusCode == http.StatusOK {
+				rel.Assets = append(rel.Assets, ghReleaseAsset{
+					Name:               assetName,
+					Size:               hResp.ContentLength,
+					BrowserDownloadURL: dlURL,
+				})
+			}
+		}
+	}
+	if sReq, err := http.NewRequest(http.MethodHead, shaURL, nil); err == nil {
+		sReq.Header.Set("User-Agent", "GateOS-Updater/"+version.Version)
+		if sResp, err := headClient.Do(sReq); err == nil {
+			_ = sResp.Body.Close()
+			if sResp.StatusCode == http.StatusOK {
+				rel.Assets = append(rel.Assets, ghReleaseAsset{
+					Name:               "checksums.txt",
+					BrowserDownloadURL: shaURL,
+				})
+			}
+		}
+	}
+	return rel, http.StatusOK, nil
 }
 
 func findReleaseAssets(rel *ghRelease, goos, goarch string) (bin *ghReleaseAsset, shaURL string) {

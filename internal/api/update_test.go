@@ -68,3 +68,46 @@ func TestHandleUpdateCheckMockGitHub(t *testing.T) {
 		t.Fatalf("unexpected update result: %+v", out)
 	}
 }
+
+func TestHandleUpdateCheckRateLimitFallback(t *testing.T) {
+	ghAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"message":"API rate limit exceeded"}`))
+	}))
+	defer ghAPI.Close()
+
+	ghWeb := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/frambudi75/GateOs/releases/latest":
+			w.Header().Set("Location", "https://github.com/frambudi75/GateOs/releases/tag/v9.9.9")
+			w.WriteHeader(http.StatusFound)
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	defer ghWeb.Close()
+
+	prevAPI, prevWeb := githubAPIBase, githubWebBase
+	githubAPIBase, githubWebBase = ghAPI.URL, ghWeb.URL
+	defer func() { githubAPIBase, githubWebBase = prevAPI, prevWeb }()
+
+	tmp := t.TempDir()
+	cfgPath := filepath.Join(tmp, "config.json")
+	mgr := executor.NewManager(cfgPath, filepath.Join(tmp, "run"), 5*time.Second, nil)
+	srv := NewServer(config.DefaultConfig(), cfgPath, tmp, mgr, nil, nil)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/system/update/check", nil)
+	rec := httptest.NewRecorder()
+	srv.Routes().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 on rate-limit fallback, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var out updateCheckResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !out.UpdateAvailable || out.TagName != "v9.9.9" || out.AssetURL == "" {
+		t.Fatalf("unexpected fallback result: %+v", out)
+	}
+}

@@ -15,6 +15,7 @@ const info = ref<SystemVersionInfo | null>(null)
 const updateInfo = ref<UpdateCheckResult | null>(null)
 const loadingInfo = ref(false)
 const checking = ref(false)
+const checkError = ref('')
 const updating = ref(false)
 const updateStatusMsg = ref('')
 
@@ -47,9 +48,11 @@ async function loadInfo() {
 
 async function checkUpdates() {
   checking.value = true
+  checkError.value = ''
   try {
     updateInfo.value = await api.checkUpdate()
   } catch (e: any) {
+    checkError.value = e.message
     emit('notify', 'err', `Update check failed: ${e.message}`)
   } finally {
     checking.value = false
@@ -154,7 +157,9 @@ onMounted(async () => {
       </button>
     </div>
     <div class="panel-body">
-      <div v-if="!updateInfo" style="color: var(--text-muted);">Checking GitHub Releases...</div>
+      <div v-if="checking && !updateInfo" style="color: var(--text-muted);">Checking GitHub Releases...</div>
+      <div v-else-if="checkError && !updateInfo" style="color: #f87171;">{{ checkError }}</div>
+      <div v-else-if="!updateInfo" style="color: var(--text-muted);">Click "Check for Updates" to query GitHub Releases.</div>
       <template v-else>
         <div style="display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 12px;">
           <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">

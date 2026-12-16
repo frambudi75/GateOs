@@ -38,7 +38,7 @@ func DefaultSources() []Source {
 		{
 			ID:         "malware",
 			Kind:       "dns",
-			URL:        "https://urlhaus.abuse.ch/downloads/hostfile/",
+			URL:        "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-hosts.txt",
 			OutputFile: "dns-malware.conf",
 		},
 		{

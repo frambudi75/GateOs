@@ -11,7 +11,8 @@ Semua perubahan penting pada proyek GateOS dicatat di file ini. Format mengikuti
 - **GitHub Actions Release Workflow (`.github/workflows/release.yml`)**: build otomatis `gateosd-linux-amd64`, `gateosd-linux-arm64`, dan `checksums.txt` saat tag `v*` di-push.
 - **Pagination Reusable (`Pagination.vue`)**: kontrol halaman (`10 / 25 / 50` baris, `Prev` / `Next`) pada tabel *Administrator Audit Trail*, *Connection Tracking*, *Firewall Event Logs*, *Firewall Policies*, *System Listening Ports*, dan *Active DHCP Leases*.
 - **Active DHCP Leases & Local DNS Host Overrides**: endpoint `GET /api/v1/services/dhcp/leases` dan tabel perangkat terhubung di menu *DHCP & DNS Services*, plus form pemetaan domain lokal (`proxmox.lan → IP`) ke `dnsmasq`.
-- **Configuration Backup & Restore UI**: tombol *Download Backup (.json)* dan *Restore from File* (mendukung signed bundle SHA-256) di menu *System, Users & Audit*.
+- **Configuration Backup & Restore & Power Control**: tombol *Download Backup (.json)*, *Restore from File* (signed bundle SHA-256), serta tombol **Reboot** & **Shutdown** appliance (`POST /api/v1/system/power`) di menu *System, Users & Audit*.
+- **Toggle Enable/Disable Rule & Filter Cepat**: tombol *Enable/Disable* per rule di Firewall Policies (`PUT /api/v1/policies/{id}/toggle`) dan Port Forwarding DNAT (`PUT /api/v1/nat/{id}/toggle`), serta kotak filter pencarian cepat di tabel *Firewall Policies*, *Administrator Audit Trail*, dan *Active DHCP Leases*.
 - **Browser Tab Favicon (`favicon.svg`)**: ikon perisai GateOS pada tab browser.
 - **Panduan Inline & Priority Policy**: input `Priority` pada Firewall Policies serta info cara blokir IP/domain, bypass DNS ISP ("Internet Positif") dengan `no-resolv` + forwarder (`1.1.1.1`, `9.9.9.9`, atau `127.0.0.1#5353`), dan pengingat policy `WAN → LAN` untuk DNAT.
 

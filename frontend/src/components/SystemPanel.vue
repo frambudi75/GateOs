@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { api } from '../services/api'
 import type { AuditEntry, GateOSConfig, RenderPreview, Role, SystemStatusResponse, UserInfo } from '../types/gateos'
 import Pagination from './Pagination.vue'
@@ -32,9 +32,24 @@ const newUser = reactive({ username: '', password: '', role: 'viewer' as Role })
 const auditEntries = ref<AuditEntry[]>([])
 const auditPage = ref(1)
 const auditPageSize = ref(10)
+const auditFilter = ref('')
+watch(auditFilter, () => {
+  auditPage.value = 1
+})
+const filteredAuditEntries = computed(() => {
+  const q = auditFilter.value.trim().toLowerCase()
+  if (!q) return auditEntries.value
+  return auditEntries.value.filter(
+    (a) =>
+      a.actor.toLowerCase().includes(q) ||
+      a.action.toLowerCase().includes(q) ||
+      (a.resource || '').toLowerCase().includes(q) ||
+      a.outcome.toLowerCase().includes(q)
+  )
+})
 const pagedAuditEntries = computed(() => {
   const start = (auditPage.value - 1) * auditPageSize.value
-  return auditEntries.value.slice(start, start + auditPageSize.value)
+  return filteredAuditEntries.value.slice(start, start + auditPageSize.value)
 })
 const preview = ref<RenderPreview | null>(null)
 const diag = reactive({ type: 'ping' as 'ping' | 'dns', target: '1.1.1.1', output: '' })
@@ -116,6 +131,19 @@ async function runDiag() {
   try {
     const res = await api.runDiagnostics(diag.type, diag.target)
     diag.output = res.output
+  } catch (e: any) {
+    emit('notify', 'err', e.message)
+  }
+}
+
+async function triggerPower(action: 'reboot' | 'shutdown') {
+  const label = action === 'reboot' ? 'Reboot' : 'Shut down'
+  if (!window.confirm(`${label} this GateOS appliance now? Active network sessions will be interrupted.`)) {
+    return
+  }
+  try {
+    const res = await api.systemPower(action)
+    emit('notify', 'ok', res.message)
   } catch (e: any) {
     emit('notify', 'err', e.message)
   }
@@ -256,6 +284,8 @@ onMounted(() => {
           <span class="badge badge-info" style="cursor: pointer; padding: 7px 12px; border-radius: 6px;">Restore from File</span>
           <input type="file" accept="application/json,.json" style="display: none;" @change="onImportFile" />
         </label>
+        <button v-if="isAdmin" @click="triggerPower('reboot')">Reboot</button>
+        <button v-if="isAdmin" class="danger" @click="triggerPower('shutdown')">Shutdown</button>
       </div>
     </div>
   </div>
@@ -280,7 +310,10 @@ onMounted(() => {
   <div class="panel">
     <div class="panel-head">
       <h2>Administrator Audit Trail</h2>
-      <button @click="loadAudit">Refresh</button>
+      <div style="display: flex; gap: 8px; align-items: center;">
+        <input v-model="auditFilter" placeholder="Filter actor, action, outcome..." style="max-width: 220px;" />
+        <button @click="loadAudit">Refresh</button>
+      </div>
     </div>
     <div class="table-wrap">
       <table>
@@ -293,11 +326,14 @@ onMounted(() => {
             <td class="mono">{{ a.resource || '-' }}</td>
             <td><span :class="['badge', a.outcome === 'success' ? 'badge-ok' : 'badge-warn']">{{ a.outcome }}</span></td>
           </tr>
+          <tr v-if="!filteredAuditEntries.length">
+            <td colspan="5" style="color: var(--text-muted);">No matching audit entries.</td>
+          </tr>
         </tbody>
       </table>
     </div>
     <Pagination
-      :total="auditEntries.length"
+      :total="filteredAuditEntries.length"
       v-model:page="auditPage"
       v-model:page-size="auditPageSize"
     />

@@ -20,9 +20,23 @@ const syncing = ref(false)
 const leases = ref<DHCPLease[]>([])
 const leasePage = ref(1)
 const leasePageSize = ref(10)
+const leaseFilter = ref('')
+watch(leaseFilter, () => {
+  leasePage.value = 1
+})
+const filteredLeases = computed(() => {
+  const q = leaseFilter.value.trim().toLowerCase()
+  if (!q) return leases.value
+  return leases.value.filter(
+    (l) =>
+      l.hostname.toLowerCase().includes(q) ||
+      l.ip.toLowerCase().includes(q) ||
+      l.mac.toLowerCase().includes(q)
+  )
+})
 const pagedLeases = computed(() => {
   const start = (leasePage.value - 1) * leasePageSize.value
-  return leases.value.slice(start, start + leasePageSize.value)
+  return filteredLeases.value.slice(start, start + leasePageSize.value)
 })
 const newRecord = reactive({ hostname: '', ip: '' })
 
@@ -338,7 +352,10 @@ onMounted(() => {
           <h2>Active DHCP Leases</h2>
           <p class="panel-sub">Connected LAN clients assigned an IP address by GateOS dnsmasq.</p>
         </div>
-        <button @click="loadDHCPLeases">Refresh Leases</button>
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <input v-model="leaseFilter" placeholder="Filter hostname, IP, MAC..." style="max-width: 220px;" />
+          <button @click="loadDHCPLeases">Refresh Leases</button>
+        </div>
       </div>
       <div class="table-wrap">
         <table>
@@ -350,13 +367,13 @@ onMounted(() => {
               <td class="mono">{{ l.mac }}</td>
               <td class="mono">{{ formatLeaseRemaining(l.expires_in_sec) }}</td>
             </tr>
-            <tr v-if="!leases.length">
+            <tr v-if="!filteredLeases.length">
               <td colspan="4" style="color: var(--text-muted);">No active DHCP leases found.</td>
             </tr>
           </tbody>
         </table>
       </div>
-      <Pagination :total="leases.length" v-model:page="leasePage" v-model:page-size="leasePageSize" />
+      <Pagination :total="filteredLeases.length" v-model:page="leasePage" v-model:page-size="leasePageSize" />
     </div>
 
     <div class="panel">

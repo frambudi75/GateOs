@@ -118,11 +118,15 @@ export const api = {
 
   addPolicy: (policy: Omit<Policy, 'id' | 'priority'> & { priority?: number }) =>
     request<Policy>('/api/v1/policies', { method: 'POST', body: JSON.stringify(policy) }),
+  togglePolicy: (id: number) =>
+    request<Policy>(`/api/v1/policies/${id}/toggle`, { method: 'PUT' }),
   deletePolicy: (id: number) =>
     request<{ deleted: number }>(`/api/v1/policies/${id}`, { method: 'DELETE' }),
 
   addNAT: (nat: Omit<NATRule, 'id'>) =>
     request<NATRule>('/api/v1/nat', { method: 'POST', body: JSON.stringify(nat) }),
+  toggleNAT: (id: number) =>
+    request<NATRule>(`/api/v1/nat/${id}/toggle`, { method: 'PUT' }),
   deleteNAT: (id: number) =>
     request<{ deleted: number }>(`/api/v1/nat/${id}`, { method: 'DELETE' }),
 
@@ -200,6 +204,11 @@ export const api = {
     }),
   checkUpdate: () => request<UpdateCheckResult>('/api/v1/system/update/check'),
   applyUpdate: () => request<UpdateApplyResult>('/api/v1/system/update/apply', { method: 'POST' }),
+  systemPower: (action: 'reboot' | 'shutdown') =>
+    request<{ status: string; message: string }>('/api/v1/system/power', {
+      method: 'POST',
+      body: JSON.stringify({ action })
+    }),
   runDiagnostics: (type: 'ping' | 'dns', target: string) =>
     request<{ output: string }>('/api/v1/diagnostics', {
       method: 'POST',

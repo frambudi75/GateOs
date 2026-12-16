@@ -134,6 +134,7 @@ func (s *Server) Mux() http.Handler {
 	mux.HandleFunc("GET /api/v1/system/version", s.handleSystemVersion)
 	mux.HandleFunc("GET /api/v1/system/update/check", s.handleUpdateCheck)
 	mux.HandleFunc("POST /api/v1/system/update/apply", s.handleUpdateApply)
+	mux.HandleFunc("POST /api/v1/system/power", s.handleSystemPower)
 	mux.HandleFunc("GET /api/v1/system/status", s.handleSystemStatus)
 	mux.HandleFunc("GET /api/v1/system/backup", s.handleBackupBundle)
 	mux.HandleFunc("POST /api/v1/system/restore", s.handleRestoreBundle)
@@ -152,8 +153,10 @@ func (s *Server) Mux() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/vpn/wireguard/peers/{name}", s.handleDeleteWGPeer)
 	mux.HandleFunc("PUT /api/v1/vpn/ipsec", s.handleUpdateIPsec)
 	mux.HandleFunc("POST /api/v1/policies", s.handleAddPolicy)
+	mux.HandleFunc("PUT /api/v1/policies/{id}/toggle", s.handleTogglePolicy)
 	mux.HandleFunc("DELETE /api/v1/policies/{id}", s.handleDeletePolicy)
 	mux.HandleFunc("POST /api/v1/nat", s.handleAddNAT)
+	mux.HandleFunc("PUT /api/v1/nat/{id}/toggle", s.handleToggleNAT)
 	mux.HandleFunc("DELETE /api/v1/nat/{id}", s.handleDeleteNAT)
 	mux.HandleFunc("POST /api/v1/routes", s.handleAddRoute)
 	mux.HandleFunc("DELETE /api/v1/routes/{id}", s.handleDeleteRoute)
@@ -1287,6 +1290,89 @@ func (s *Server) handleDeleteInterface(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusNotFound, map[string]string{"error": "interface not found"})
+}
+
+func (s *Server) handleTogglePolicy(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid policy id"})
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.cfg.Policies {
+		if s.cfg.Policies[i].ID == id {
+			s.cfg.Policies[i].Enabled = !s.cfg.Policies[i].Enabled
+			if err := s.saveStagedLocked(); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			state := "disabled"
+			if s.cfg.Policies[i].Enabled {
+				state = "enabled"
+			}
+			s.recordAudit(r, "policy.toggle", fmt.Sprintf("%d", id), "success", s.cfg.Policies[i].Name+" -> "+state)
+			writeJSON(w, http.StatusOK, s.cfg.Policies[i])
+			return
+		}
+	}
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "policy not found"})
+}
+
+func (s *Server) handleToggleNAT(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.Atoi(r.PathValue("id"))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid nat id"})
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.cfg.NATRules {
+		if s.cfg.NATRules[i].ID == id {
+			s.cfg.NATRules[i].Enabled = !s.cfg.NATRules[i].Enabled
+			if err := s.saveStagedLocked(); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			state := "disabled"
+			if s.cfg.NATRules[i].Enabled {
+				state = "enabled"
+			}
+			s.recordAudit(r, "nat.toggle", fmt.Sprintf("%d", id), "success", s.cfg.NATRules[i].Name+" -> "+state)
+			writeJSON(w, http.StatusOK, s.cfg.NATRules[i])
+			return
+		}
+	}
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "nat rule not found"})
+}
+
+func (s *Server) handleSystemPower(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Action string `json:"action"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+		return
+	}
+	var sysCmd string
+	switch strings.ToLower(strings.TrimSpace(body.Action)) {
+	case "reboot":
+		sysCmd = "reboot"
+	case "shutdown", "poweroff":
+		sysCmd = "poweroff"
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "action must be reboot or shutdown"})
+		return
+	}
+	s.recordAudit(r, "system.power", sysCmd, "success", "scheduled "+sysCmd)
+	writeJSON(w, http.StatusOK, map[string]string{
+		"status":  sysCmd,
+		"message": "Appliance " + sysCmd + " initiated...",
+	})
+	go func() {
+		time.Sleep(500 * time.Millisecond)
+		_ = exec.Command("systemctl", sysCmd).Run()
+	}()
 }
 
 func (s *Server) handleDeletePolicy(w http.ResponseWriter, r *http.Request) {

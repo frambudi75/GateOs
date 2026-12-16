@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { api } from '../services/api'
 import type { GateOSConfig, ListeningPort } from '../types/gateos'
 import Pagination from './Pagination.vue'
@@ -119,7 +119,24 @@ function usePortInDNAT(lp: ListeningPort) {
 
 const polPage = ref(1)
 const polPageSize = ref(10)
-const sortedPolicies = computed(() => [...(props.cfg.policies || [])].sort((a, b) => a.priority - b.priority))
+const policyFilter = ref('')
+watch(policyFilter, () => {
+  polPage.value = 1
+})
+const sortedPolicies = computed(() => {
+  const q = policyFilter.value.trim().toLowerCase()
+  const list = [...(props.cfg.policies || [])].sort((a, b) => a.priority - b.priority)
+  if (!q) return list
+  return list.filter(
+    (p) =>
+      p.name.toLowerCase().includes(q) ||
+      p.src_zone.toLowerCase().includes(q) ||
+      p.dst_zone.toLowerCase().includes(q) ||
+      (p.src_addr || '').toLowerCase().includes(q) ||
+      (p.dst_addr || '').toLowerCase().includes(q) ||
+      p.action.toLowerCase().includes(q)
+  )
+})
 const pagedPolicies = computed(() => {
   const start = (polPage.value - 1) * polPageSize.value
   return sortedPolicies.value.slice(start, start + polPageSize.value)
@@ -131,6 +148,26 @@ const lpPageSize = ref(10)
 onMounted(() => {
   void loadListeningPorts()
 })
+
+async function togglePolicy(id: number) {
+  try {
+    const updated = await api.togglePolicy(id)
+    emit('notify', 'ok', `Policy #${id} ${updated.enabled ? 'enabled' : 'disabled'} (staged).`)
+    emit('refresh')
+  } catch (e: any) {
+    emit('notify', 'err', e.message)
+  }
+}
+
+async function toggleNAT(id: number) {
+  try {
+    const updated = await api.toggleNAT(id)
+    emit('notify', 'ok', `DNAT #${id} ${updated.enabled ? 'enabled' : 'disabled'} (staged).`)
+    emit('refresh')
+  } catch (e: any) {
+    emit('notify', 'err', e.message)
+  }
+}
 
 async function removeNAT(id: number) {
   try {
@@ -150,6 +187,7 @@ async function removeNAT(id: number) {
         <h2>Firewall Policies (Zone-Based, IPv4/IPv6)</h2>
         <p class="panel-sub">Default policy is deny-by-default; explicit rules are evaluated by priority.</p>
       </div>
+      <input v-model="policyFilter" placeholder="Filter name, zone, IP, action..." style="max-width: 240px;" />
     </div>
     <div class="table-wrap">
       <table>
@@ -157,19 +195,21 @@ async function removeNAT(id: number) {
           <tr>
             <th>Priority</th>
             <th>ID</th>
+            <th>Status</th>
             <th>Name</th>
             <th>Zones</th>
             <th>Source / Dest</th>
             <th>Proto / Ports</th>
             <th>Action</th>
             <th>NAT</th>
-            <th v-if="isAdmin">Action</th>
+            <th v-if="isAdmin">Actions</th>
           </tr>
         </thead>
         <tbody>
-          <tr v-for="p in pagedPolicies" :key="p.id">
+          <tr v-for="p in pagedPolicies" :key="p.id" :style="{ opacity: p.enabled ? 1 : 0.55 }">
             <td class="mono">{{ p.priority }}</td>
             <td class="mono">#{{ p.id }}</td>
+            <td><span :class="['badge', p.enabled ? 'badge-ok' : 'badge-muted']">{{ p.enabled ? 'active' : 'off' }}</span></td>
             <td>{{ p.name }}</td>
             <td class="mono">{{ p.src_zone }} → {{ p.dst_zone }}</td>
             <td class="mono">{{ p.src_addr || 'any' }} → {{ p.dst_addr || 'any' }}</td>
@@ -181,11 +221,19 @@ async function removeNAT(id: number) {
               <span :class="['badge', p.action === 'accept' ? 'badge-ok' : 'badge-err']">{{ p.action }}</span>
             </td>
             <td>{{ p.nat ? 'Masquerade' : '-' }}</td>
-            <td v-if="isAdmin"><button class="danger" @click="removePolicy(p.id)">Delete</button></td>
+            <td v-if="isAdmin" style="display: flex; gap: 6px;">
+              <button @click="togglePolicy(p.id)">{{ p.enabled ? 'Disable' : 'Enable' }}</button>
+              <button class="danger" @click="removePolicy(p.id)">Delete</button>
+            </td>
           </tr>
         </tbody>
       </table>
     </div>
+    <Pagination
+      :total="sortedPolicies.length"
+      v-model:page="polPage"
+      v-model:page-size="polPageSize"
+    />
     <div v-if="isAdmin" class="panel-body" style="border-top: 1px solid var(--border);">
       <div class="form-grid">
       <div class="field"><label>Priority (lower = first)</label><input v-model.number="pol.priority" type="number" min="1" /></div>
@@ -240,29 +288,28 @@ async function removeNAT(id: number) {
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>ID</th><th>Name</th><th>In</th><th>Proto</th><th>Ext Port</th><th>Internal Target</th><th v-if="isAdmin">Action</th></tr>
+          <tr><th>ID</th><th>Status</th><th>Name</th><th>In</th><th>Proto</th><th>Ext Port</th><th>Internal Target</th><th v-if="isAdmin">Actions</th></tr>
         </thead>
         <tbody>
-          <tr v-for="n in cfg.nat_rules || []" :key="n.id">
+          <tr v-for="n in cfg.nat_rules || []" :key="n.id" :style="{ opacity: n.enabled ? 1 : 0.55 }">
             <td class="mono">#{{ n.id }}</td>
+            <td><span :class="['badge', n.enabled ? 'badge-ok' : 'badge-muted']">{{ n.enabled ? 'active' : 'off' }}</span></td>
             <td>{{ n.name }}</td>
             <td class="mono">{{ n.in_interface }}</td>
             <td class="mono">{{ n.protocol }}</td>
             <td class="mono">{{ n.ext_port }}</td>
             <td class="mono">{{ n.int_ip }}:{{ n.int_port }}</td>
-            <td v-if="isAdmin"><button class="danger" @click="removeNAT(n.id)">Delete</button></td>
+            <td v-if="isAdmin" style="display: flex; gap: 6px;">
+              <button @click="toggleNAT(n.id)">{{ n.enabled ? 'Disable' : 'Enable' }}</button>
+              <button class="danger" @click="removeNAT(n.id)">Delete</button>
+            </td>
           </tr>
           <tr v-if="!(cfg.nat_rules || []).length">
-            <td :colspan="isAdmin ? 7 : 6" style="color: var(--text-muted);">No DNAT rules configured.</td>
+            <td :colspan="isAdmin ? 8 : 7" style="color: var(--text-muted);">No DNAT rules configured.</td>
           </tr>
         </tbody>
       </table>
     </div>
-    <Pagination
-      :total="sortedPolicies.length"
-      v-model:page="polPage"
-      v-model:page-size="polPageSize"
-    />
     <div v-if="isAdmin" class="panel-body form-grid" style="border-top: 1px solid var(--border);">
       <div class="field"><label>Name</label><input v-model="nat.name" placeholder="Web Ingress" /></div>
       <div class="field">

@@ -355,6 +355,12 @@ func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "chmod binary: " + err.Error()})
 		return
 	}
+	bakPath := exePath + ".bak"
+	if err := backupExecutable(exePath, bakPath); err != nil {
+		s.recordAudit(r, "system.update", rel.TagName, "failed", "backup binary: "+err.Error())
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "backup current binary: " + err.Error()})
+		return
+	}
 	if err := os.Rename(tmpPath, exePath); err != nil {
 		s.recordAudit(r, "system.update", rel.TagName, "failed", err.Error())
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "replace binary: " + err.Error()})
@@ -368,6 +374,7 @@ func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 		"version":    rel.TagName,
 		"sha256":     gotSHA,
 		"executable": exePath,
+		"backup":     bakPath,
 		"message":    fmt.Sprintf("Updated to %s. Restarting gateosd service...", rel.TagName),
 	})
 
@@ -377,6 +384,34 @@ func (s *Server) handleUpdateApply(w http.ResponseWriter, r *http.Request) {
 			os.Exit(0)
 		}
 	}()
+}
+
+func backupExecutable(srcPath, bakPath string) error {
+	src, err := os.Open(srcPath)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+
+	tmp, err := os.CreateTemp(filepath.Dir(bakPath), "gateosd-bak-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	if _, err := io.Copy(tmp, src); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := os.Chmod(tmpPath, 0o755); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return os.Rename(tmpPath, bakPath)
 }
 
 func verifyReleaseSHA256(client *http.Client, shaURL, assetName, gotSHA string) error {

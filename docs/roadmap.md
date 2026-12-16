@@ -457,11 +457,11 @@ Dibangun dengan arsitektur modular, keamanan berlapis, dukungan multi-platform, 
 
 
 
-## 10. Next Engineering Priorities
+## 10. Next Engineering Priorities (`v0.5.x` → `v0.6.0`: Stabilization & Hardening)
 
-Setelah P0–P3 selesai dan mayoritas P4 terimplementasi pada `v0.5.1`, fokus pengembangan berikutnya adalah:
+Setelah P0–P3 selesai dan mayoritas P4 terimplementasi pada `v0.5.1`, fokus menuju **`v0.6.0`** adalah **Stabilization & Hardening** pada 4 pilar (tanpa menambah fitur generik baru):
 
-1. **Validasi Perangkat Keras ARM64 & Bare-Metal NIC:** Menguji image `arm64` serta berbagai driver NIC fisik (`igb`, `igc`, `ixgbe`, `r8169`) di luar lingkungan VM `virtio_net`.
-2. **Validasi Multi-Node HA & Suricata Inline IPS:** Menguji failover VRRP `keepalived` antar 2 node dan tuning ruleset Emerging Threats pada mode `ips` (`nfqueue`) di traffic nyata.
-3. **Custom TLS Certificate Management:** Menambahkan tampilan info masa berlaku sertifikat HTTPS dan unggah sertifikat/CA internal dari Web UI.
-4. **Refaktor Struktur & Modularisasi Lanjutan:** Menyelesaikan item P0 yang tersisa (`Rapikan struktur project`) secara bertahap tanpa memecah API yang sudah stabil.
+1. **Reliability:** Memastikan *Safe Apply* dan anti-lockout tetap aman pada berbagai topologi (`1-NIC`, `2-NIC`, `VLAN`, `Multi-WAN`).
+2. **Security:** Audit RBAC (`viewer` vs `admin`), redaksi secret, session security, dan rate-limiting API.
+3. **Compatibility:** Validasi perangkat keras ARM64, driver NIC fisik (`igb`, `igc`, `ixgbe`, `r8169`), serta pengujian Multi-Node HA (`keepalived`) & tuning Suricata IPS (`nfqueue`).
+4. **Recovery:** Backup binary `.bak` sebelum self-update, backup/restore config SHA-256, auto-rollback 60 detik, dan `gateosd -recover`.

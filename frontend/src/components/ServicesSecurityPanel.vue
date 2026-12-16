@@ -437,10 +437,13 @@ onMounted(() => {
         <div class="field"><label>Upstream Servers (comma-sep)</label><input v-model="dns.upstreamRaw" :disabled="!isAdmin" /></div>
         <button v-if="isAdmin" class="primary" @click="saveDNS">Save DNS</button>
       </div>
-      <div class="panel-head" style="border-top: 1px solid var(--border);">
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
         <div>
-          <h2>Local DNS Host Overrides</h2>
-          <p class="panel-sub">Map internal hostnames (e.g. <code>proxmox.lan</code>) directly to LAN IP addresses.</p>
+          <h2>Local DNS Host Overrides (Domain Lokal)</h2>
+          <p class="panel-sub">Map internal hostnames (e.g. <code>proxmox.lan</code>) directly to LAN IP addresses so you can open local servers by name instead of typing IPs.</p>
         </div>
       </div>
       <div class="table-wrap">

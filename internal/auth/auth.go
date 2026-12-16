@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bufio"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -18,6 +19,7 @@ import (
 	"regexp"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -264,8 +266,11 @@ func (m *Manager) SetupAdmin(username, password string) error {
 	return m.saveUsersLocked()
 }
 
-// ListUsers returns all local user accounts sorted by username without password hashes.
+// ListUsers returns all local or Linux PAM user accounts sorted by username without password hashes.
 func (m *Manager) ListUsers() []UserInfo {
+	if m.Mode() == "linux-pam" {
+		return listLinuxPAMUsers()
+	}
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	out := make([]UserInfo, 0, len(m.users))
@@ -282,7 +287,49 @@ func (m *Manager) ListUsers() []UserInfo {
 	return out
 }
 
-// UpsertUser creates or updates a local user with PBKDF2-HMAC-SHA256 credentials and RBAC role.
+func listLinuxPAMUsers() []UserInfo {
+	f, err := os.Open("/etc/passwd")
+	if err != nil {
+		return []UserInfo{}
+	}
+	defer f.Close()
+
+	var out []UserInfo
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		parts := strings.Split(scanner.Text(), ":")
+		if len(parts) < 7 {
+			continue
+		}
+		name := parts[0]
+		uid, err := strconv.Atoi(parts[2])
+		if err != nil {
+			continue
+		}
+		shell := parts[6]
+		if uid != 0 && (uid < 1000 || uid == 65534) {
+			continue
+		}
+		if strings.HasSuffix(shell, "/nologin") || strings.HasSuffix(shell, "/false") {
+			continue
+		}
+		role, ok := pamUserRole(name)
+		if !ok {
+			continue
+		}
+		out = append(out, UserInfo{
+			Username:  name,
+			Role:      role,
+			CreatedAt: "linux-pam",
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Username < out[j].Username
+	})
+	return out
+}
+
+// UpsertUser creates or updates a local or Linux PAM user with RBAC role.
 func (m *Manager) UpsertUser(username, password string, role Role) (UserInfo, error) {
 	username = strings.TrimSpace(username)
 	if !usernameRe.MatchString(username) {
@@ -293,6 +340,10 @@ func (m *Manager) UpsertUser(username, password string, role Role) (UserInfo, er
 	}
 	if role != RoleAdmin && role != RoleViewer {
 		return UserInfo{}, fmt.Errorf("invalid role %q: must be admin or viewer", role)
+	}
+
+	if m.Mode() == "linux-pam" {
+		return upsertLinuxPAMUser(username, password, role)
 	}
 
 	m.mu.Lock()
@@ -325,6 +376,33 @@ func (m *Manager) UpsertUser(username, password string, role Role) (UserInfo, er
 		return UserInfo{}, err
 	}
 	return UserInfo{Username: u.Username, Role: u.Role, CreatedAt: u.CreatedAt}, nil
+}
+
+func upsertLinuxPAMUser(username, password string, role Role) (UserInfo, error) {
+	if _, err := exec.Command("id", username).CombinedOutput(); err != nil {
+		if out, err := exec.Command("/usr/sbin/useradd", "-m", "-s", "/bin/bash", username).CombinedOutput(); err != nil {
+			return UserInfo{}, fmt.Errorf("useradd failed: %v (%s)", err, strings.TrimSpace(string(out)))
+		}
+	}
+	chp := exec.Command("/usr/sbin/chpasswd")
+	chp.Stdin = strings.NewReader(username + ":" + password + "\n")
+	if out, err := chp.CombinedOutput(); err != nil {
+		return UserInfo{}, fmt.Errorf("chpasswd failed: %v (%s)", err, strings.TrimSpace(string(out)))
+	}
+	_ = exec.Command("/usr/sbin/groupadd", "-f", "gateos-admin").Run()
+	_ = exec.Command("/usr/sbin/groupadd", "-f", "gateos-viewer").Run()
+	if role == RoleAdmin {
+		_ = exec.Command("/usr/sbin/gpasswd", "-d", username, "gateos-viewer").Run()
+		if out, err := exec.Command("/usr/sbin/usermod", "-aG", "gateos-admin", username).CombinedOutput(); err != nil {
+			return UserInfo{}, fmt.Errorf("usermod failed: %v (%s)", err, strings.TrimSpace(string(out)))
+		}
+	} else {
+		_ = exec.Command("/usr/sbin/gpasswd", "-d", username, "gateos-admin").Run()
+		if out, err := exec.Command("/usr/sbin/usermod", "-aG", "gateos-viewer", username).CombinedOutput(); err != nil {
+			return UserInfo{}, fmt.Errorf("usermod failed: %v (%s)", err, strings.TrimSpace(string(out)))
+		}
+	}
+	return UserInfo{Username: username, Role: role, CreatedAt: "linux-pam"}, nil
 }
 
 // DeleteUser removes a local user and invalidates any active sessions owned by them.

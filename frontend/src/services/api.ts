@@ -3,6 +3,7 @@ import type {
   AuditEntry,
   AuthStatus,
   ConntrackEntry,
+  DHCPLease,
   DHCPPool,
   DNSConfig,
   FeedStatus,
@@ -130,6 +131,7 @@ export const api = {
   getFeeds: () => request<{ feeds: FeedStatus[] }>('/api/v1/security/feeds'),
   updateFeeds: () => request<{ feeds: FeedStatus[] }>('/api/v1/security/feeds/update', { method: 'POST' }),
 
+  listDHCPLeases: () => request<{ leases: DHCPLease[] }>('/api/v1/services/dhcp/leases'),
   upsertDHCPPool: (ifaceId: string, pool: DHCPPool) =>
     request<DHCPPool>(`/api/v1/services/dhcp/${encodeURIComponent(ifaceId)}`, {
       method: 'PUT',
@@ -190,6 +192,12 @@ export const api = {
   listeningPorts: () => request<{ ports: ListeningPort[] }>('/api/v1/monitor/listening-ports'),
   systemStatus: () => request<SystemStatusResponse>('/api/v1/system/status'),
   systemVersion: () => request<SystemVersionInfo>('/api/v1/system/version'),
+  backupConfig: () => request<Record<string, unknown>>('/api/v1/system/backup'),
+  restoreConfig: (bundle: unknown) =>
+    request<{ restored: boolean }>('/api/v1/system/restore', {
+      method: 'POST',
+      body: JSON.stringify(bundle)
+    }),
   checkUpdate: () => request<UpdateCheckResult>('/api/v1/system/update/check'),
   applyUpdate: () => request<UpdateApplyResult>('/api/v1/system/update/apply', { method: 'POST' }),
   runDiagnostics: (type: 'ping' | 'dns', target: string) =>

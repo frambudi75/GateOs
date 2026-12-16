@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { api } from '../services/api'
-import type { FeedStatus, GateOSConfig } from '../types/gateos'
+import type { DHCPLease, FeedStatus, GateOSConfig } from '../types/gateos'
+import Pagination from './Pagination.vue'
 
 const props = defineProps<{
   cfg: GateOSConfig
@@ -16,6 +17,14 @@ const emit = defineEmits<{
 
 const feeds = ref<FeedStatus[]>([])
 const syncing = ref(false)
+const leases = ref<DHCPLease[]>([])
+const leasePage = ref(1)
+const leasePageSize = ref(10)
+const pagedLeases = computed(() => {
+  const start = (leasePage.value - 1) * leasePageSize.value
+  return leases.value.slice(start, start + leasePageSize.value)
+})
+const newRecord = reactive({ hostname: '', ip: '' })
 
 const tf = reactive({
   enabled: props.cfg.threat_filter.enabled,
@@ -190,8 +199,61 @@ async function deletePeer(name: string) {
   }
 }
 
+async function loadDHCPLeases() {
+  try {
+    const res = await api.listDHCPLeases()
+    leases.value = res.leases || []
+  } catch {
+    leases.value = []
+  }
+}
+
+function formatLeaseRemaining(sec: number): string {
+  if (sec < 0) return 'static'
+  if (sec === 0) return 'expired'
+  const h = Math.floor(sec / 3600)
+  const m = Math.floor((sec % 3600) / 60)
+  return h > 0 ? `${h}h ${m}m` : `${m}m`
+}
+
+async function addDNSRecord() {
+  const host = newRecord.hostname.trim().toLowerCase()
+  const ip = newRecord.ip.trim()
+  if (!host || !ip) return
+  try {
+    const next = [...(props.cfg.dns?.custom_records || []), { hostname: host, ip, enabled: true }]
+    await api.updateDNS({
+      local_domain: dns.local_domain,
+      upstream_servers: dns.upstreamRaw.split(',').map((s) => s.trim()).filter(Boolean),
+      custom_records: next
+    })
+    newRecord.hostname = ''
+    newRecord.ip = ''
+    emit('notify', 'ok', `Local DNS override ${host} → ${ip} added (staged).`)
+    emit('refresh')
+  } catch (e: any) {
+    emit('notify', 'err', e.message)
+  }
+}
+
+async function removeDNSRecord(idx: number) {
+  try {
+    const next = (props.cfg.dns?.custom_records || []).filter((_, i) => i !== idx)
+    await api.updateDNS({
+      local_domain: dns.local_domain,
+      upstream_servers: dns.upstreamRaw.split(',').map((s) => s.trim()).filter(Boolean),
+      custom_records: next
+    })
+    emit('notify', 'ok', 'Local DNS override removed (staged).')
+    emit('refresh')
+  } catch (e: any) {
+    emit('notify', 'err', e.message)
+  }
+}
+
 onMounted(() => {
   if (props.mode === 'security') void loadFeeds()
+  if (props.mode === 'services') void loadDHCPLeases()
 })
 </script>
 
@@ -273,6 +335,33 @@ onMounted(() => {
     <div class="panel">
       <div class="panel-head">
         <div>
+          <h2>Active DHCP Leases</h2>
+          <p class="panel-sub">Connected LAN clients assigned an IP address by GateOS dnsmasq.</p>
+        </div>
+        <button @click="loadDHCPLeases">Refresh Leases</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Hostname</th><th>IP Address</th><th>MAC Address</th><th>Remaining</th></tr></thead>
+          <tbody>
+            <tr v-for="(l, idx) in pagedLeases" :key="idx">
+              <td>{{ l.hostname }}</td>
+              <td class="mono">{{ l.ip }}</td>
+              <td class="mono">{{ l.mac }}</td>
+              <td class="mono">{{ formatLeaseRemaining(l.expires_in_sec) }}</td>
+            </tr>
+            <tr v-if="!leases.length">
+              <td colspan="4" style="color: var(--text-muted);">No active DHCP leases found.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <Pagination :total="leases.length" v-model:page="leasePage" v-model:page-size="leasePageSize" />
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <div>
           <h2>DNS Resolver &amp; Forwarders</h2>
           <p class="panel-sub">GateOS bypasses ISP DNS (<code>no-resolv</code>) and uses these upstream servers (default <code>1.1.1.1, 9.9.9.9</code>) to avoid ISP DNS filtering. Point client DNS to GateOS LAN IP, or use a local encrypted DoH/DoT proxy (e.g. <code>127.0.0.1#5353</code>).</p>
         </div>
@@ -281,6 +370,32 @@ onMounted(() => {
         <div class="field"><label>Local Domain</label><input v-model="dns.local_domain" :disabled="!isAdmin" /></div>
         <div class="field"><label>Upstream Servers (comma-sep)</label><input v-model="dns.upstreamRaw" :disabled="!isAdmin" /></div>
         <button v-if="isAdmin" class="primary" @click="saveDNS">Save DNS</button>
+      </div>
+      <div class="panel-head" style="border-top: 1px solid var(--border);">
+        <div>
+          <h2>Local DNS Host Overrides</h2>
+          <p class="panel-sub">Map internal hostnames (e.g. <code>proxmox.lan</code>) directly to LAN IP addresses.</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Hostname</th><th>Target IP</th><th v-if="isAdmin">Action</th></tr></thead>
+          <tbody>
+            <tr v-for="(rec, idx) in cfg.dns?.custom_records || []" :key="idx">
+              <td class="mono">{{ rec.hostname }}</td>
+              <td class="mono">{{ rec.ip }}</td>
+              <td v-if="isAdmin"><button class="danger" @click="removeDNSRecord(idx)">Delete</button></td>
+            </tr>
+            <tr v-if="!(cfg.dns?.custom_records || []).length">
+              <td :colspan="isAdmin ? 3 : 2" style="color: var(--text-muted);">No local DNS overrides configured.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div v-if="isAdmin" class="panel-body form-grid" style="border-top: 1px solid var(--border);">
+        <div class="field"><label>Hostname</label><input v-model="newRecord.hostname" placeholder="proxmox.lan" /></div>
+        <div class="field"><label>Target IP</label><input v-model="newRecord.ip" placeholder="192.168.5.2" /></div>
+        <button class="cyan" @click="addDNSRecord">Add Override</button>
       </div>
     </div>
   </template>

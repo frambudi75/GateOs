@@ -121,14 +121,35 @@ async function runDiag() {
   }
 }
 
+async function downloadBackup() {
+  try {
+    const bundle = await api.backupConfig()
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `gateos-backup-${props.cfg.hostname || 'appliance'}-${new Date().toISOString().slice(0, 10)}.json`
+    a.click()
+    URL.revokeObjectURL(url)
+    emit('notify', 'ok', 'Configuration backup downloaded.')
+  } catch (e: any) {
+    emit('notify', 'err', e.message)
+  }
+}
+
 async function onImportFile(ev: Event) {
   const input = ev.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file) return
   try {
-    const parsed = JSON.parse(await file.text()) as GateOSConfig
-    await api.importConfig(parsed)
-    emit('notify', 'ok', 'Configuration imported (staged). Click Apply Changes to activate.')
+    const parsed = JSON.parse(await file.text())
+    if (parsed && typeof parsed === 'object' && 'sha256' in parsed && 'config' in parsed) {
+      await api.restoreConfig(parsed)
+      emit('notify', 'ok', 'Signed backup bundle restored (staged). Click Apply Changes to activate.')
+    } else {
+      await api.importConfig(parsed as GateOSConfig)
+      emit('notify', 'ok', 'Configuration imported (staged). Click Apply Changes to activate.')
+    }
     emit('refresh')
   } catch (e: any) {
     emit('notify', 'err', e.message)
@@ -220,6 +241,22 @@ onMounted(() => {
         <select v-model="newUser.role"><option value="viewer">viewer</option><option value="admin">admin</option></select>
       </div>
       <button class="primary" @click="addUser">Add / Update User</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <div>
+        <h2>Configuration Backup &amp; Restore</h2>
+        <p class="panel-sub">Download a SHA-256 verified JSON backup bundle or restore an existing configuration.</p>
+      </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+        <button class="cyan" @click="downloadBackup">Download Backup (.json)</button>
+        <label v-if="isAdmin" style="display: inline-flex; align-items: center;">
+          <span class="badge badge-info" style="cursor: pointer; padding: 7px 12px; border-radius: 6px;">Restore from File</span>
+          <input type="file" accept="application/json,.json" style="display: none;" @change="onImportFile" />
+        </label>
+      </div>
     </div>
   </div>
 

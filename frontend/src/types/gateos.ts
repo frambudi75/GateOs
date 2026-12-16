@@ -333,3 +333,12 @@ export interface UpdateApplyResult {
   executable: string
   message: string
 }
+
+export interface DHCPLease {
+  expires_at: string
+  expires_in_sec: number
+  mac: string
+  ip: string
+  hostname: string
+  client_id?: string
+}

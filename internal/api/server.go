@@ -160,6 +160,7 @@ func (s *Server) Mux() http.Handler {
 	mux.HandleFunc("POST /api/v1/routing/policy", s.handleAddPolicyRoute)
 	mux.HandleFunc("DELETE /api/v1/routing/policy/{id}", s.handleDeletePolicyRoute)
 	mux.HandleFunc("GET /api/v1/network/multiwan", s.handleMultiWANStatus)
+	mux.HandleFunc("GET /api/v1/services/dhcp/leases", s.handleDHCPLeases)
 	mux.HandleFunc("PUT /api/v1/services/dhcp/{interface_id}", s.handleUpsertDHCPPool)
 	mux.HandleFunc("DELETE /api/v1/services/dhcp/{interface_id}", s.handleDeleteDHCPPool)
 	mux.HandleFunc("PUT /api/v1/services/dns", s.handleUpdateDNS)

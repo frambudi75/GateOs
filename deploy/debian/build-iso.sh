@@ -72,7 +72,8 @@ if [ ! -f "$ROOT_DIR/bin/gateosd-linux-${ARCH}" ] || [ ! -f "$ROOT_DIR/bin/gateo
     ensure_go
     echo "Building Linux (${ARCH}) binaries using $("$GO_BIN" version)..."
     mkdir -p "$ROOT_DIR/bin"
-    CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" "$GO_BIN" build -buildvcs=false -ldflags "-s -w" -o "$ROOT_DIR/bin/gateosd-linux-${ARCH}" "$ROOT_DIR/cmd/gateosd"
+    BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" "$GO_BIN" build -buildvcs=false -ldflags "-s -w -X gateos/internal/version.BuildDate=${BUILD_DATE}" -o "$ROOT_DIR/bin/gateosd-linux-${ARCH}" "$ROOT_DIR/cmd/gateosd"
     CGO_ENABLED=0 GOOS=linux GOARCH="$ARCH" "$GO_BIN" build -buildvcs=false -ldflags "-s -w" -o "$ROOT_DIR/bin/gateos-tui-linux-${ARCH}" "$ROOT_DIR/cmd/gateos-tui"
 fi
 

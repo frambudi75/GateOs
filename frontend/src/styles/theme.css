@@ -68,15 +68,18 @@ body {
 .nav-scroll {
   flex: 1;
   overflow-y: auto;
-  padding: 10px 8px;
+  padding: 14px 10px;
 }
 
 .nav-group {
-  margin-bottom: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 18px;
 }
 
 .nav-group-label {
-  padding: 4px 10px;
+  padding: 4px 10px 6px;
   font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
@@ -88,36 +91,94 @@ body {
   width: 100%;
   text-align: left;
   background: transparent;
-  border: 0;
+  border: 1px solid transparent;
   color: var(--text-secondary);
-  padding: 7px 10px;
-  border-radius: 6px;
+  padding: 8px 10px;
+  border-radius: 7px;
   cursor: pointer;
   font-size: 13px;
   font-weight: 500;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  transition: background 0.12s, color 0.12s;
+  gap: 8px;
+}
+
+.nav-btn-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.nav-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  opacity: 0.78;
+  transition: opacity 0.15s ease, transform 0.15s ease;
 }
 
 .nav-btn:hover {
   background: var(--bg-hover);
   color: var(--text-primary);
+  transform: translateX(2px);
+}
+
+.nav-btn:hover .nav-icon,
+.nav-btn.active .nav-icon {
+  opacity: 1;
 }
 
 .nav-btn.active {
-  background: rgba(59, 130, 246, 0.16);
-  color: #93c5fd;
-  box-shadow: inset 2px 0 0 var(--accent-cyan);
+  background: linear-gradient(90deg, rgba(6, 182, 212, 0.16), rgba(59, 130, 246, 0.12));
+  border-color: rgba(6, 182, 212, 0.25);
+  color: #e0f2fe;
+  box-shadow: inset 3px 0 0 var(--accent-cyan);
+}
+
+.nav-pill {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.14);
+  color: var(--text-secondary);
+}
+
+.nav-btn.active .nav-pill {
+  background: rgba(6, 182, 212, 0.22);
+  color: #67e8f9;
 }
 
 .sidebar-footer {
   padding: 12px 14px;
   border-top: 1px solid var(--border);
+  background: rgba(15, 23, 42, 0.45);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
+}
+
+.sidebar-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.user-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, rgba(6, 182, 212, 0.28), rgba(59, 130, 246, 0.35));
+  border: 1px solid rgba(6, 182, 212, 0.4);
+  color: #67e8f9;
+  font-weight: 700;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
 }
 
 .main-area {

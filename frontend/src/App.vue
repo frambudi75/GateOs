@@ -31,26 +31,34 @@ let statusTimer: number | null = null
 
 const isAdmin = computed(() => !auth.value?.enabled || auth.value?.role === 'admin')
 
-const navGroups: { label: string; items: { id: NavTab; title: string }[] }[] = [
-  { label: 'Telemetry', items: [{ id: 'overview', title: 'Overview & Live Monitor' }] },
+const navGroups: { label: string; items: { id: NavTab; title: string; icon: string }[] }[] = [
+  { label: 'Telemetry', items: [{ id: 'overview', title: 'Overview & Live Monitor', icon: 'activity' }] },
   {
     label: 'Routing & Policies',
     items: [
-      { id: 'network', title: 'Network & Multi-WAN' },
-      { id: 'firewall', title: 'Firewall & NAT' },
-      { id: 'security', title: 'Threat Intelligence' },
-      { id: 'vpn', title: 'WireGuard VPN' }
+      { id: 'network', title: 'Network & Multi-WAN', icon: 'network' },
+      { id: 'firewall', title: 'Firewall & NAT', icon: 'shield' },
+      { id: 'security', title: 'Threat Intelligence', icon: 'radar' },
+      { id: 'vpn', title: 'WireGuard VPN', icon: 'lock' }
     ]
   },
   {
     label: 'Appliance',
     items: [
-      { id: 'services', title: 'DHCP & DNS Services' },
-      { id: 'system', title: 'System, Users & Audit' },
-      { id: 'about', title: 'About & Updates' }
+      { id: 'services', title: 'DHCP & DNS Services', icon: 'server' },
+      { id: 'system', title: 'System, Users & Audit', icon: 'sliders' },
+      { id: 'about', title: 'About & Updates', icon: 'info' }
     ]
   }
 ]
+
+function navBadge(id: NavTab): string | number | null {
+  if (!cfg.value) return null
+  if (id === 'network') return (cfg.value.interfaces || []).length
+  if (id === 'firewall') return (cfg.value.policies || []).length
+  if (id === 'vpn') return cfg.value.wireguard?.enabled ? 'ON' : null
+  return null
+}
 
 function notify(kind: 'ok' | 'err', msg: string) {
   notice.value = { kind, msg }
@@ -235,16 +243,64 @@ onBeforeUnmount(() => {
             :class="['nav-btn', { active: activeTab === item.id }]"
             @click="activeTab = item.id; sidebarOpen = false"
           >
-            <span>{{ item.title }}</span>
+            <span class="nav-btn-left">
+              <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <polyline v-if="item.icon === 'activity'" points="22 12 18 12 15 21 9 3 6 12 2 12" />
+                <template v-else-if="item.icon === 'network'">
+                  <rect x="9" y="2" width="6" height="6" rx="1" />
+                  <rect x="2" y="16" width="6" height="6" rx="1" />
+                  <rect x="16" y="16" width="6" height="6" rx="1" />
+                  <path d="M5 16v-3a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3M12 8v3" />
+                </template>
+                <path v-else-if="item.icon === 'shield'" d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                <template v-else-if="item.icon === 'radar'">
+                  <circle cx="12" cy="12" r="9" />
+                  <circle cx="12" cy="12" r="4" />
+                  <path d="M12 3v9l6 3" />
+                </template>
+                <template v-else-if="item.icon === 'lock'">
+                  <rect x="3" y="11" width="18" height="11" rx="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </template>
+                <template v-else-if="item.icon === 'server'">
+                  <rect x="2" y="3" width="20" height="7" rx="2" />
+                  <rect x="2" y="14" width="20" height="7" rx="2" />
+                  <line x1="6" y1="6.5" x2="6.01" y2="6.5" />
+                  <line x1="6" y1="17.5" x2="6.01" y2="17.5" />
+                </template>
+                <template v-else-if="item.icon === 'sliders'">
+                  <line x1="4" y1="21" x2="4" y2="14" /><line x1="4" y1="10" x2="4" y2="3" />
+                  <line x1="12" y1="21" x2="12" y2="12" /><line x1="12" y1="8" x2="12" y2="3" />
+                  <line x1="20" y1="21" x2="20" y2="16" /><line x1="20" y1="12" x2="20" y2="3" />
+                  <line x1="1" y1="14" x2="7" y2="14" /><line x1="9" y1="8" x2="15" y2="8" /><line x1="17" y1="16" x2="23" y2="16" />
+                </template>
+                <template v-else>
+                  <circle cx="12" cy="12" r="10" />
+                  <line x1="12" y1="16" x2="12" y2="12" />
+                  <line x1="12" y1="8" x2="12.01" y2="8" />
+                </template>
+              </svg>
+              <span>{{ item.title }}</span>
+            </span>
+            <span v-if="item.id === 'overview'" :class="['pulse-dot', { off: !wsConnected }]" />
+            <span v-else-if="navBadge(item.id) !== null" class="nav-pill">{{ navBadge(item.id) }}</span>
           </button>
         </div>
       </nav>
 
       <div class="sidebar-footer">
-        <div style="font-size: 11px; color: var(--text-secondary);">
-          {{ auth?.username || 'admin' }} · <span class="mono">{{ auth?.role || 'admin' }}</span>
+        <div class="sidebar-user">
+          <div class="user-avatar">{{ (auth?.username || 'A').slice(0, 1).toUpperCase() }}</div>
+          <div style="min-width: 0; flex: 1;">
+            <div style="font-size: 12.5px; font-weight: 600; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis;">
+              {{ auth?.username || 'admin' }}
+            </div>
+            <div class="mono" style="font-size: 10.5px; color: var(--text-muted);">
+              {{ auth?.role || 'admin' }} · {{ wsConnected ? 'live' : 'offline' }}
+            </div>
+          </div>
         </div>
-        <button v-if="auth?.enabled" @click="logout">Sign Out</button>
+        <button v-if="auth?.enabled" @click="logout" style="width: 100%;">Sign Out</button>
       </div>
     </aside>
 

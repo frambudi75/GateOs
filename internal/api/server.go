@@ -32,6 +32,7 @@ import (
 	"gateos/internal/feeds"
 	"gateos/internal/monitor"
 	"gateos/internal/renderer"
+	"gateos/internal/version"
 	"gateos/internal/vpn"
 	"gateos/internal/web"
 )
@@ -131,6 +132,8 @@ func (s *Server) Mux() http.Handler {
 	mux.HandleFunc("PUT /api/v1/system/settings", s.handleUpdateSystemSettings)
 	mux.HandleFunc("GET /api/v1/system/hardware", s.handleSystemHardware)
 	mux.HandleFunc("GET /api/v1/system/version", s.handleSystemVersion)
+	mux.HandleFunc("GET /api/v1/system/update/check", s.handleUpdateCheck)
+	mux.HandleFunc("POST /api/v1/system/update/apply", s.handleUpdateApply)
 	mux.HandleFunc("GET /api/v1/system/status", s.handleSystemStatus)
 	mux.HandleFunc("GET /api/v1/system/backup", s.handleBackupBundle)
 	mux.HandleFunc("POST /api/v1/system/restore", s.handleRestoreBundle)
@@ -915,7 +918,7 @@ func (s *Server) handleListeningPorts(w http.ResponseWriter, _ *http.Request) {
 
 func (s *Server) handleSystemStatus(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"version":  "0.4.0",
+		"version":  version.Version,
 		"overview": monitor.Collect(),
 		"services": monitor.CollectServiceStatuses(),
 	})
@@ -1694,15 +1697,23 @@ func (s *Server) handleSystemHardware(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) handleSystemVersion(w http.ResponseWriter, _ *http.Request) {
 	s.mu.RLock()
 	sum := configChecksum(s.cfg)
+	cfgHostname := s.cfg.Hostname
 	s.mu.RUnlock()
-	writeJSON(w, http.StatusOK, map[string]any{
-		"product":       "GateOS",
-		"version":       "0.4.0",
-		"go_version":    runtime.Version(),
-		"os":            runtime.GOOS,
-		"arch":          runtime.GOARCH,
-		"config_sha256": sum,
-	})
+	sys := readLinuxSystemInfo()
+	if _, ok := sys["hostname"]; !ok {
+		sys["hostname"] = cfgHostname
+	}
+	sys["product"] = "GateOS"
+	sys["version"] = version.Version
+	sys["commit"] = version.Commit
+	sys["build_date"] = version.BuildDate
+	sys["github_repo"] = version.Repo
+	sys["go_version"] = runtime.Version()
+	sys["os"] = runtime.GOOS
+	sys["arch"] = runtime.GOARCH
+	sys["cpus"] = runtime.NumCPU()
+	sys["config_sha256"] = sum
+	writeJSON(w, http.StatusOK, sys)
 }
 
 func (s *Server) handleBackupBundle(w http.ResponseWriter, r *http.Request) {

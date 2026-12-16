@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '../services/api'
 import type { ConntrackEntry, FirewallLogEntry, MonitorOverview, ServiceStatus } from '../types/gateos'
+import Pagination from './Pagination.vue'
 
 const props = defineProps<{
   overview: MonitorOverview | null
@@ -16,6 +17,14 @@ const conntrack = ref<ConntrackEntry[]>([])
 const fwLogs = ref<FirewallLogEntry[]>([])
 const services = ref<ServiceStatus[]>([])
 const filterText = ref('')
+const ctPage = ref(1)
+const ctPageSize = ref(10)
+const logPage = ref(1)
+const logPageSize = ref(10)
+watch(filterText, () => {
+  ctPage.value = 1
+  logPage.value = 1
+})
 const loading = ref(false)
 const errMsg = ref('')
 
@@ -84,6 +93,16 @@ const filteredLogs = computed(() => {
       (l.dst_ip || '').toLowerCase().includes(q) ||
       l.raw.toLowerCase().includes(q)
   )
+})
+
+const pagedConntrack = computed(() => {
+  const start = (ctPage.value - 1) * ctPageSize.value
+  return filteredConntrack.value.slice(start, start + ctPageSize.value)
+})
+
+const pagedLogs = computed(() => {
+  const start = (logPage.value - 1) * logPageSize.value
+  return filteredLogs.value.slice(start, start + logPageSize.value)
 })
 
 async function loadConntrack() {
@@ -226,7 +245,7 @@ onMounted(() => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="(c, idx) in filteredConntrack" :key="idx">
+            <tr v-for="(c, idx) in pagedConntrack" :key="idx">
               <td class="mono">{{ c.protocol.toUpperCase() }}</td>
               <td><span class="badge badge-info">{{ c.state || 'ACTIVE' }}</span></td>
               <td class="mono">{{ c.src_ip }}<span v-if="c.src_port">:{{ c.src_port }}</span></td>
@@ -240,6 +259,11 @@ onMounted(() => {
           </tbody>
         </table>
       </div>
+      <Pagination
+        :total="filteredConntrack.length"
+        v-model:page="ctPage"
+        v-model:page-size="ctPageSize"
+      />
     </div>
 
     <div v-else>
@@ -260,7 +284,7 @@ onMounted(() => {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="(l, idx) in filteredLogs" :key="idx">
+            <tr v-for="(l, idx) in pagedLogs" :key="idx">
               <td class="mono">{{ l.timestamp }}</td>
               <td>
                 <span :class="['badge', l.prefix.includes('DROP') ? 'badge-err' : 'badge-ok']">{{ l.prefix }}</span>
@@ -276,6 +300,11 @@ onMounted(() => {
           </tbody>
         </table>
       </div>
+      <Pagination
+        :total="filteredLogs.length"
+        v-model:page="logPage"
+        v-model:page-size="logPageSize"
+      />
     </div>
   </div>
 </template>

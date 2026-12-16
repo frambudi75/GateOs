@@ -9,3 +9,6 @@ data/
 
 # Frontend dependencies
 frontend/node_modules/
+
+*.iso
+*.iso.sha256

@@ -19,8 +19,11 @@ import type {
   StaticRoute,
   SystemSettings,
   SystemStatusResponse,
+  SystemVersionInfo,
   TelemetryFrame,
   ThreatFilter,
+  UpdateApplyResult,
+  UpdateCheckResult,
   UserInfo,
   WANMember,
   WireGuardConfig
@@ -186,6 +189,9 @@ export const api = {
     request<{ logs: FirewallLogEntry[] }>(`/api/v1/monitor/firewall-logs?limit=${limit}`),
   listeningPorts: () => request<{ ports: ListeningPort[] }>('/api/v1/monitor/listening-ports'),
   systemStatus: () => request<SystemStatusResponse>('/api/v1/system/status'),
+  systemVersion: () => request<SystemVersionInfo>('/api/v1/system/version'),
+  checkUpdate: () => request<UpdateCheckResult>('/api/v1/system/update/check'),
+  applyUpdate: () => request<UpdateApplyResult>('/api/v1/system/update/apply', { method: 'POST' }),
   runDiagnostics: (type: 'ping' | 'dns', target: string) =>
     request<{ output: string }>('/api/v1/diagnostics', {
       method: 'POST',

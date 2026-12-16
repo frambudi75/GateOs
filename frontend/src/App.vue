@@ -7,8 +7,9 @@ import NetworkPanel from './components/NetworkPanel.vue'
 import FirewallPanel from './components/FirewallPanel.vue'
 import ServicesSecurityPanel from './components/ServicesSecurityPanel.vue'
 import SystemPanel from './components/SystemPanel.vue'
+import AboutPanel from './components/AboutPanel.vue'
 
-type NavTab = 'overview' | 'network' | 'firewall' | 'security' | 'vpn' | 'services' | 'system'
+type NavTab = 'overview' | 'network' | 'firewall' | 'security' | 'vpn' | 'services' | 'system' | 'about'
 
 const activeTab = ref<NavTab>('overview')
 const sidebarOpen = ref(false)
@@ -45,7 +46,8 @@ const navGroups: { label: string; items: { id: NavTab; title: string }[] }[] = [
     label: 'Appliance',
     items: [
       { id: 'services', title: 'DHCP & DNS Services' },
-      { id: 'system', title: 'System, Users & Audit' }
+      { id: 'system', title: 'System, Users & Audit' },
+      { id: 'about', title: 'About & Updates' }
     ]
   }
 ]
@@ -333,6 +335,12 @@ onBeforeUnmount(() => {
           :cfg="cfg"
           :is-admin="isAdmin"
           @refresh="loadAll"
+          @notify="notify"
+        />
+
+        <AboutPanel
+          v-else-if="activeTab === 'about'"
+          :is-admin="isAdmin"
           @notify="notify"
         />
       </main>

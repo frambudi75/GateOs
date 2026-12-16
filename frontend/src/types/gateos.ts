@@ -283,3 +283,45 @@ export interface SystemStatusResponse {
   overview: MonitorOverview
   services: ServiceStatus[]
 }
+
+export interface SystemVersionInfo {
+  product: string
+  version: string
+  commit?: string
+  build_date?: string
+  github_repo?: string
+  go_version: string
+  os: string
+  arch: string
+  cpus?: number
+  hostname?: string
+  distro?: string
+  kernel?: string
+  mem_total_mb?: number
+  uptime_sec?: number
+  config_sha256: string
+}
+
+export interface UpdateCheckResult {
+  current_version: string
+  latest_version: string
+  tag_name: string
+  update_available: boolean
+  release_name?: string
+  release_notes?: string
+  published_at?: string
+  html_url?: string
+  asset_name?: string
+  asset_url?: string
+  asset_size?: number
+  sha256_url?: string
+  message?: string
+}
+
+export interface UpdateApplyResult {
+  status: string
+  version: string
+  sha256: string
+  executable: string
+  message: string
+}

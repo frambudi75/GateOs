@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { api } from '../services/api'
 import type { AuditEntry, GateOSConfig, RenderPreview, Role, SystemStatusResponse, UserInfo } from '../types/gateos'
+import Pagination from './Pagination.vue'
 
 const props = defineProps<{
   cfg: GateOSConfig
@@ -29,6 +30,12 @@ const sysStatus = ref<SystemStatusResponse | null>(null)
 const users = ref<UserInfo[]>([])
 const newUser = reactive({ username: '', password: '', role: 'viewer' as Role })
 const auditEntries = ref<AuditEntry[]>([])
+const auditPage = ref(1)
+const auditPageSize = ref(10)
+const pagedAuditEntries = computed(() => {
+  const start = (auditPage.value - 1) * auditPageSize.value
+  return auditEntries.value.slice(start, start + auditPageSize.value)
+})
 const preview = ref<RenderPreview | null>(null)
 const diag = reactive({ type: 'ping' as 'ping' | 'dns', target: '1.1.1.1', output: '' })
 
@@ -242,7 +249,7 @@ onMounted(() => {
       <table>
         <thead><tr><th>Timestamp</th><th>Actor</th><th>Action</th><th>Resource</th><th>Outcome</th></tr></thead>
         <tbody>
-          <tr v-for="(a, idx) in auditEntries" :key="idx">
+          <tr v-for="(a, idx) in pagedAuditEntries" :key="idx">
             <td class="mono">{{ a.timestamp }}</td>
             <td class="mono">{{ a.actor }}</td>
             <td class="mono">{{ a.action }}</td>
@@ -252,5 +259,10 @@ onMounted(() => {
         </tbody>
       </table>
     </div>
+    <Pagination
+      :total="auditEntries.length"
+      v-model:page="auditPage"
+      v-model:page-size="auditPageSize"
+    />
   </div>
 </template>

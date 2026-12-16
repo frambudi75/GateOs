@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { api } from '../services/api'
 import type { GateOSConfig, ListeningPort } from '../types/gateos'
+import Pagination from './Pagination.vue'
 
 const props = defineProps<{
   cfg: GateOSConfig
@@ -116,6 +117,17 @@ function usePortInDNAT(lp: ListeningPort) {
   }
 }
 
+const polPage = ref(1)
+const polPageSize = ref(10)
+const sortedPolicies = computed(() => [...(props.cfg.policies || [])].sort((a, b) => a.priority - b.priority))
+const pagedPolicies = computed(() => {
+  const start = (polPage.value - 1) * polPageSize.value
+  return sortedPolicies.value.slice(start, start + polPageSize.value)
+})
+
+const lpPage = ref(1)
+const lpPageSize = ref(10)
+
 onMounted(() => {
   void loadListeningPorts()
 })
@@ -155,7 +167,7 @@ async function removeNAT(id: number) {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="p in [...cfg.policies].sort((a, b) => a.priority - b.priority)" :key="p.id">
+          <tr v-for="p in pagedPolicies" :key="p.id">
             <td class="mono">{{ p.priority }}</td>
             <td class="mono">#{{ p.id }}</td>
             <td>{{ p.name }}</td>
@@ -246,6 +258,11 @@ async function removeNAT(id: number) {
         </tbody>
       </table>
     </div>
+    <Pagination
+      :total="sortedPolicies.length"
+      v-model:page="polPage"
+      v-model:page-size="polPageSize"
+    />
     <div v-if="isAdmin" class="panel-body form-grid" style="border-top: 1px solid var(--border);">
       <div class="field"><label>Name</label><input v-model="nat.name" placeholder="Web Ingress" /></div>
       <div class="field">
@@ -275,7 +292,7 @@ async function removeNAT(id: number) {
       <table>
         <thead><tr><th>Protocol</th><th>Local Address</th><th>Port</th><th v-if="isAdmin">Action</th></tr></thead>
         <tbody>
-          <tr v-for="(lp, idx) in listeningPorts" :key="idx">
+          <tr v-for="(lp, idx) in listeningPorts.slice((lpPage - 1) * lpPageSize, lpPage * lpPageSize)" :key="idx">
             <td class="mono">{{ lp.protocol.toUpperCase() }}</td>
             <td class="mono">{{ lp.local_addr }}</td>
             <td class="mono">{{ lp.port }}</td>
@@ -287,5 +304,10 @@ async function removeNAT(id: number) {
         </tbody>
       </table>
     </div>
+    <Pagination
+      :total="listeningPorts.length"
+      v-model:page="lpPage"
+      v-model:page-size="lpPageSize"
+    />
   </div>
 </template>

@@ -10,6 +10,7 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 ARCH="${1:-amd64}"
+DEBIAN_MIRROR="${DEBIAN_MIRROR:-http://deb.debian.org/debian}"
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WORKDIR="${ROOT_DIR}/build-iso"
 GO_VERSION="1.22.12"
@@ -19,7 +20,7 @@ GO_VERSION="1.22.12"
 if [ ! -f /.dockerenv ] && command -v docker >/dev/null 2>&1; then
     if ! command -v lb >/dev/null 2>&1 || lb --version 2>/dev/null | grep -q '^3\.0~'; then
         echo "[auto] Delegating ISO build to debian:bookworm container (native Debian 12 live-build)..."
-        exec docker run --rm --privileged -v "$ROOT_DIR":/src -w /src debian:bookworm bash ./deploy/debian/build-iso.sh "$ARCH"
+        exec docker run --rm --privileged -e GATEOS_VERSION="${GATEOS_VERSION:-}" -e DEBIAN_MIRROR="$DEBIAN_MIRROR" -v "$ROOT_DIR":/src -w /src debian:bookworm bash ./deploy/debian/build-iso.sh "$ARCH"
     fi
 fi
 
@@ -100,9 +101,9 @@ lb config \
     --architectures "$ARCH" \
     --binary-images iso-hybrid \
     --archive-areas "main non-free-firmware" \
-    --mirror-bootstrap "http://deb.debian.org/debian" \
-    --mirror-chroot "http://deb.debian.org/debian" \
-    --mirror-binary "http://deb.debian.org/debian" \
+    --mirror-bootstrap "$DEBIAN_MIRROR" \
+    --mirror-chroot "$DEBIAN_MIRROR" \
+    --mirror-binary "$DEBIAN_MIRROR" \
     "${EXTRA_LB_OPTS[@]}" \
     --security false \
     --apt-source-archives false \

@@ -110,6 +110,15 @@ deb http://security.debian.org/debian-security bookworm-security main non-free-f
 EOF
 cp config/archives/bookworm-security.list.chroot config/archives/bookworm-security.list.binary
 
+cat << 'EOF' > config/archives/bookworm-backports.list.chroot
+deb http://deb.debian.org/debian bookworm-backports main non-free-firmware
+EOF
+cat << 'EOF' > config/archives/bookworm-backports.pref.chroot
+Package: suricata*
+Pin: release n=bookworm-backports
+Pin-Priority: 500
+EOF
+
 mkdir -p config/package-lists
 cat << EOF > config/package-lists/gateos.list.chroot
 ${KERNEL_PKG}

@@ -163,6 +163,7 @@ export interface ApplyStatus {
   remaining_sec: number
   last_applied_at?: string
   dry_run_platform: boolean
+  has_staged_changes?: boolean
 }
 
 export interface AuthStatus {

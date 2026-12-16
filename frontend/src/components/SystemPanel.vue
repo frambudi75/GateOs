@@ -136,6 +136,21 @@ async function runDiag() {
   }
 }
 
+function exportAuditCSV() {
+  const esc = (v: string) => `"${String(v || '').replace(/"/g, '""')}"`
+  const header = ['Timestamp', 'Actor', 'Action', 'Resource', 'Outcome'].join(',')
+  const rows = filteredAuditEntries.value.map((a) =>
+    [a.timestamp, a.actor, a.action, a.resource || '', a.outcome].map(esc).join(',')
+  )
+  const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `gateos-audit-${new Date().toISOString().slice(0, 10)}.csv`
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
 async function triggerPower(action: 'reboot' | 'shutdown') {
   const label = action === 'reboot' ? 'Reboot' : 'Shut down'
   if (!window.confirm(`${label} this GateOS appliance now? Active network sessions will be interrupted.`)) {
@@ -312,6 +327,7 @@ onMounted(() => {
       <h2>Administrator Audit Trail</h2>
       <div style="display: flex; gap: 8px; align-items: center;">
         <input v-model="auditFilter" placeholder="Filter actor, action, outcome..." style="max-width: 220px;" />
+        <button @click="exportAuditCSV" :disabled="!filteredAuditEntries.length">Export CSV</button>
         <button @click="loadAudit">Refresh</button>
       </div>
     </div>

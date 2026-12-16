@@ -14,7 +14,18 @@ GateOS ships with an embedded **Vue 3 + TypeScript** Web UI (compiled into `gate
 - **Network & Routing:** Logical port mapping (`port1`, `port2`, ...), 802.1Q VLANs, Static Routing, Policy-Based Routing (PBR), DHCP pools, and DNS resolver/forwarder.
 - **Firewall & Security:** Zone-based IPv4/IPv6 policies, rate/connection limits, DNAT/SNAT, Connection Tracking viewer, Kernel Firewall Event Logs, Threat Intelligence feeds, Suricata IDS/IPS, and Audit Trail.
 
-*(Screenshot note: capture an actual screenshot of the running Web UI at `https://<appliance-ip>:8443` and save it to `docs/assets/dashboard.png` before publishing release announcements.)*
+### Live Screenshots
+
+![GateOS Dashboard Overview](docs/images/dashboard.png)
+
+<details>
+<summary>More Screenshots: Network &amp; Multi-WAN · About &amp; 1-Click GitHub Updates</summary>
+
+![GateOS Network & Multi-WAN](docs/images/network.png)
+
+![GateOS About & Updates](docs/images/about-updates.png)
+
+</details>
 
 ---
 
@@ -58,7 +69,7 @@ GateOS ships with an embedded **Vue 3 + TypeScript** Web UI (compiled into `gate
 | Target | Architecture | Status |
 |---|---|---|
 | Linux Binary (`gateosd`, `gateos-tui`) | `x86_64` (`amd64`), `ARM64` (`arm64`) | Cross-compiled & unit-tested |
-| Debian 12 (Bookworm) Bare-Metal / VM | `x86_64`, `ARM64` | Installer & image scripts provided (requires target hardware/VM validation) |
+| Debian 12 (Bookworm) Bare-Metal / VM | `x86_64` | Verified on Proxmox VE / KVM (`live-image-amd64.hybrid.iso` + 1-click GitHub Release updater) |
 | Hypervisors (KVM/QEMU, Proxmox VE, VMware) | `x86_64` | `.qcow2` / `.vmdk` & live-installer `.iso` builders included |
 
 - **Minimum Requirements:** 1+ vCPU (`amd64` or `arm64`), 512 MB RAM, 4 GB storage (8 GB recommended for logs and threat feeds), and at least 2 Ethernet NICs (1 WAN, 1 LAN) for gateway deployments.

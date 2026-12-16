@@ -12,3 +12,5 @@ frontend/node_modules/
 
 *.iso
 *.iso.sha256
+
+dist/

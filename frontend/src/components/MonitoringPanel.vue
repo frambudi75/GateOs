@@ -142,6 +142,33 @@ async function loadFirewallLogs() {
   }
 }
 
+function exportLogsCSV() {
+  const esc = (v: string) => `"${String(v || '').replace(/"/g, '""')}"`
+  const header = ['Timestamp', 'Event', 'InIface', 'OutIface', 'SrcIP', 'SrcPort', 'DstIP', 'DstPort', 'Protocol'].join(',')
+  const rows = filteredLogs.value.map((l) =>
+    [
+      l.timestamp,
+      l.prefix,
+      l.in_iface || '',
+      l.out_iface || '',
+      l.src_ip || '',
+      String(l.src_port || ''),
+      l.dst_ip || '',
+      String(l.dst_port || ''),
+      l.protocol || ''
+    ]
+      .map(esc)
+      .join(',')
+  )
+  const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `gateos-firewall-logs-${new Date().toISOString().slice(0, 10)}.csv`
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
 function switchSub(tab: 'traffic' | 'conntrack' | 'logs') {
   subTab.value = tab
   if (tab === 'conntrack') void loadConntrack()
@@ -428,7 +455,10 @@ const totalFeedEntries = computed(() => feeds.value.reduce((acc, f) => acc + (f.
     <div v-else>
       <div class="panel-body" style="display: flex; gap: 8px; justify-content: space-between; align-items: center;">
         <input v-model="filterText" placeholder="Filter GATEOS-DROP, IP, port..." style="max-width: 280px;" />
-        <button @click="loadFirewallLogs" :disabled="loading">{{ loading ? 'Loading...' : 'Refresh Logs' }}</button>
+        <div style="display: flex; gap: 8px;">
+          <button @click="exportLogsCSV" :disabled="!filteredLogs.length">Export CSV</button>
+          <button @click="loadFirewallLogs" :disabled="loading">{{ loading ? 'Loading...' : 'Refresh Logs' }}</button>
+        </div>
       </div>
       <div class="table-wrap">
         <table>

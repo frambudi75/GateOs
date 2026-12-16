@@ -331,7 +331,17 @@ func (s *Server) handleRollback(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleStatus(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, s.execMgr.Status())
+	st := s.execMgr.Status()
+	s.mu.RLock()
+	hasStaged := configChecksum(s.cfg) != configChecksum(s.lastSaved)
+	s.mu.RUnlock()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"pending_confirm":    st.PendingConfirm,
+		"remaining_sec":      st.RemainingSec,
+		"last_applied_at":    st.LastAppliedAt,
+		"dry_run_platform":   st.DryRunPlatform,
+		"has_staged_changes": hasStaged,
+	})
 }
 
 func (s *Server) handleUpdateInterface(w http.ResponseWriter, r *http.Request) {

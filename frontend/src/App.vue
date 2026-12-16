@@ -260,7 +260,13 @@ onBeforeUnmount(() => {
             <button class="primary" @click="confirmChanges">Confirm</button>
             <button class="danger" @click="rollbackChanges">Rollback</button>
           </template>
-          <button v-else class="cyan" @click="applyChanges">Apply Changes</button>
+          <template v-else>
+            <span v-if="applyStatus?.has_staged_changes" class="badge badge-warn">
+              <span class="pulse-dot" style="background: #fbbf24;" />
+              Staged changes
+            </span>
+            <button :class="applyStatus?.has_staged_changes ? 'primary' : 'cyan'" @click="applyChanges">Apply Changes</button>
+          </template>
         </div>
       </header>
 

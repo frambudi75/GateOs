@@ -20,6 +20,9 @@ Semua perubahan penting pada proyek GateOS dicatat di file ini. Format mengikuti
 - **Panduan Inline & Priority Policy**: input `Priority` pada Firewall Policies serta info cara blokir IP/domain, bypass DNS ISP ("Internet Positif") dengan `no-resolv` + forwarder (`1.1.1.1`, `9.9.9.9`, atau `127.0.0.1#5353`), dan pengingat policy `WAN → LAN` untuk DNAT.
 
 ### Fixed
+- **ISO Suricata Packaging (`build-iso.sh`)**: menambahkan repository `bookworm-backports` dengan pinning `suricata*` agar paket `suricata` dapat terpasang saat build ISO Debian 12.
+- **GitHub Self-Update Rate-Limit Fallback (`update.go`)**: otomatis fallback ke redirect `/releases/latest` (tanpa API rate limit) jika `api.github.com` mengembalikan HTTP `403`/`429`.
+- **UI Spacing & Panel Separation**: memulihkan jarak vertikal antar-panel pada transisi tab (`tab-stack`) dan memisahkan panel *Local DNS Host Overrides* dari *DNS Resolver & Forwarders*.
 - **Threat Intelligence Feeds**: mengganti URL feed URLhaus yang sudah retired (`HTTP 410`) ke `urlhaus-filter-hosts.txt`.
 - **Network Apply (`systemd-networkd`)**: memastikan `/etc/network/interfaces` tidak bentrok saat perubahan IP statis/DHCP diterapkan dari Web UI.
 

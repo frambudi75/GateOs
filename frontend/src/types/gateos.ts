@@ -186,7 +186,15 @@ export interface MonitorOverview {
   arch: string
   cpus: number
   uptime_sec: number
+  host_uptime_sec?: number
   mem_alloc_mb: number
+  cpu_percent?: number
+  load_avg?: string
+  host_mem_used_mb?: number
+  host_mem_total_mb?: number
+  disk_used_gb?: number
+  disk_total_gb?: number
+  disk_percent?: number
   active_conntrack: number
   interfaces: InterfaceTraffic[]
 }

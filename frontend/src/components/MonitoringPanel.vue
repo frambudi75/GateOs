@@ -1,10 +1,20 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { api } from '../services/api'
-import type { ConntrackEntry, FirewallLogEntry, MonitorOverview, ServiceStatus } from '../types/gateos'
+import type {
+  ConntrackEntry,
+  FeedStatus,
+  FirewallLogEntry,
+  GateOSConfig,
+  MonitorOverview,
+  PhysicalNIC,
+  ServiceStatus
+} from '../types/gateos'
 import Pagination from './Pagination.vue'
 
 const props = defineProps<{
+  cfg?: GateOSConfig
+  nics?: PhysicalNIC[]
   overview: MonitorOverview | null
   prevTraffic: Record<string, { rx: number; tx: number; ts: number }>
   currTrafficTs: number
@@ -16,6 +26,7 @@ const subTab = ref<'traffic' | 'conntrack' | 'logs'>('traffic')
 const conntrack = ref<ConntrackEntry[]>([])
 const fwLogs = ref<FirewallLogEntry[]>([])
 const services = ref<ServiceStatus[]>([])
+const feeds = ref<FeedStatus[]>([])
 const filterText = ref('')
 const ctPage = ref(1)
 const ctPageSize = ref(10)
@@ -139,25 +150,172 @@ function switchSub(tab: 'traffic' | 'conntrack' | 'logs') {
 
 onMounted(() => {
   void loadConntrack()
+  void loadFirewallLogs()
   void api
     .systemStatus()
     .then((st) => {
       services.value = st.services || []
     })
     .catch(() => {})
+  void api
+    .getFeeds()
+    .then((res) => {
+      feeds.value = res.feeds || []
+    })
+    .catch(() => {})
 })
+
+const cpuPct = computed(() => Math.min(100, Math.max(0, props.overview?.cpu_percent ?? 0)))
+const memPct = computed(() => {
+  const tot = props.overview?.host_mem_total_mb || 0
+  const used = props.overview?.host_mem_used_mb || 0
+  if (!tot) return 0
+  return Math.min(100, Math.round((used / tot) * 1000) / 10)
+})
+const diskPct = computed(() => Math.min(100, Math.max(0, props.overview?.disk_percent ?? 0)))
+
+function meterClass(pct: number): string {
+  if (pct >= 85) return 'danger'
+  if (pct >= 65) return 'warn'
+  return ''
+}
+
+function formatUptime(sec?: number): string {
+  if (!sec) return '-'
+  const d = Math.floor(sec / 86400)
+  const h = Math.floor((sec % 86400) / 3600)
+  const m = Math.floor((sec % 3600) / 60)
+  if (d > 0) return `${d}d ${h}h ${m}m`
+  if (h > 0) return `${h}h ${m}m`
+  return `${m}m ${sec % 60}s`
+}
+
+const portCards = computed(() => {
+  const ifaces = props.cfg?.interfaces || []
+  const nicList = props.nics || []
+  return ifaces.map((iface) => {
+    const nic = nicList.find((n) => n.os_name === iface.os_name || (iface.mac && n.mac === iface.mac))
+    const up = nic ? nic.oper_state === 'up' || nic.link_detected : false
+    const ipDisplay = iface.mode === 'dhcp' ? nic?.ips?.[0] || 'dhcp' : iface.ip_cidr || '-'
+    const rxRate = iface.os_name ? calcRate(iface.os_name, props.overview?.interfaces?.find((i) => i.name === iface.os_name)?.rx_bytes || 0, 'rx') : '—'
+    const txRate = iface.os_name ? calcRate(iface.os_name, props.overview?.interfaces?.find((i) => i.name === iface.os_name)?.tx_bytes || 0, 'tx') : '—'
+    return {
+      id: iface.id,
+      osName: iface.os_name || 'unbound',
+      zone: iface.zone,
+      mode: iface.mode,
+      ipDisplay,
+      up,
+      rxRate,
+      txRate
+    }
+  })
+})
+
+const protocolBreakdown = computed(() => {
+  const total = conntrack.value.length || 1
+  const counts: Record<string, number> = { TCP: 0, UDP: 0, ICMP: 0, OTHER: 0 }
+  for (const c of conntrack.value) {
+    const p = (c.protocol || '').toUpperCase()
+    if (p === 'TCP' || p === 'UDP' || p === 'ICMP') counts[p]++
+    else counts.OTHER++
+  }
+  return Object.entries(counts)
+    .filter(([, n]) => n > 0 || conntrack.value.length === 0)
+    .slice(0, 3)
+    .map(([proto, count]) => ({
+      proto,
+      count,
+      pct: conntrack.value.length ? Math.round((count / total) * 100) : 0
+    }))
+})
+
+const topTalkers = computed(() => {
+  const byIP = new Map<string, { ip: string; conns: number; bytes: number }>()
+  for (const c of conntrack.value) {
+    const cur = byIP.get(c.src_ip) || { ip: c.src_ip, conns: 0, bytes: 0 }
+    cur.conns++
+    cur.bytes += c.bytes || 0
+    byIP.set(c.src_ip, cur)
+  }
+  return [...byIP.values()].sort((a, b) => b.conns - a.conns || b.bytes - a.bytes).slice(0, 5)
+})
+
+const recentDrops = computed(() => fwLogs.value.slice(0, 5))
+const totalFeedEntries = computed(() => feeds.value.reduce((acc, f) => acc + (f.entries || 0), 0))
 </script>
 
 <template>
-  <div class="panel" v-if="services.length">
-    <div class="panel-head">
-      <h2>System Services Health</h2>
-      <span class="panel-sub">Kernel &amp; control-plane daemons</span>
+  <div class="dash-grid-2">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Host System Resources</h2>
+        <span class="mono" style="font-size: 11px; color: var(--text-secondary);">
+          Uptime {{ formatUptime(overview?.host_uptime_sec || overview?.uptime_sec) }}
+        </span>
+      </div>
+      <div class="panel-body" style="display: grid; gap: 12px;">
+        <div>
+          <div style="display: flex; justify-content: space-between; font-size: 12px;">
+            <span>CPU Utilization <span class="mono" style="color: var(--text-muted);">({{ overview?.cpus ?? 1 }} cores · load {{ overview?.load_avg || '-' }})</span></span>
+            <span class="mono">{{ cpuPct }}%</span>
+          </div>
+          <div class="meter-track"><div :class="['meter-fill', meterClass(cpuPct)]" :style="{ width: `${cpuPct}%` }" /></div>
+        </div>
+        <div>
+          <div style="display: flex; justify-content: space-between; font-size: 12px;">
+            <span>Host Memory <span class="mono" style="color: var(--text-muted);">({{ overview?.host_mem_used_mb ?? 0 }} / {{ overview?.host_mem_total_mb ?? 0 }} MB)</span></span>
+            <span class="mono">{{ memPct }}%</span>
+          </div>
+          <div class="meter-track"><div :class="['meter-fill', meterClass(memPct)]" :style="{ width: `${memPct}%` }" /></div>
+        </div>
+        <div>
+          <div style="display: flex; justify-content: space-between; font-size: 12px;">
+            <span>Root Disk (/) <span class="mono" style="color: var(--text-muted);">({{ overview?.disk_used_gb ?? 0 }} / {{ overview?.disk_total_gb ?? 0 }} GB)</span></span>
+            <span class="mono">{{ diskPct }}%</span>
+          </div>
+          <div class="meter-track"><div :class="['meter-fill', meterClass(diskPct)]" :style="{ width: `${diskPct}%` }" /></div>
+        </div>
+      </div>
     </div>
-    <div class="panel-body" style="display: flex; gap: 8px; flex-wrap: wrap;">
-      <span v-for="s in services" :key="s.name" :class="['badge', s.active ? 'badge-ok' : 'badge-muted']">
-        {{ s.name }}: {{ s.state }}
-      </span>
+
+    <div class="panel">
+      <div class="panel-head">
+        <h2>System Services Health</h2>
+        <span class="panel-sub">Kernel &amp; control-plane daemons</span>
+      </div>
+      <div class="panel-body" style="display: flex; gap: 8px; flex-wrap: wrap; align-content: flex-start;">
+        <span v-for="s in services" :key="s.name" :class="['badge', s.active ? 'badge-ok' : 'badge-muted']">
+          <span :class="['pulse-dot', { off: !s.active }]" />
+          {{ s.name }}: {{ s.state }}
+        </span>
+        <span v-if="!services.length" style="color: var(--text-muted); font-size: 12px;">Loading service states...</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel" v-if="portCards.length">
+    <div class="panel-head">
+      <h2>Interfaces &amp; Zone Status</h2>
+      <span class="panel-sub">Live link state &amp; throughput per port</span>
+    </div>
+    <div class="panel-body port-grid">
+      <div v-for="p in portCards" :key="p.id" class="port-card">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+          <span class="mono" style="font-weight: 700; display: inline-flex; align-items: center; gap: 6px;">
+            <span :class="['pulse-dot', { off: !p.up }]" />
+            {{ p.id }}
+            <span style="color: var(--text-muted); font-weight: 400;">({{ p.osName }})</span>
+          </span>
+          <span :class="['badge', p.zone === 'WAN' ? 'badge-warn' : 'badge-info']">{{ p.zone }}</span>
+        </div>
+        <div class="mono" style="font-size: 11.5px; color: var(--text-secondary); margin-bottom: 4px;">
+          {{ p.ipDisplay }} · {{ p.mode }}
+        </div>
+        <div class="mono" style="font-size: 11px; color: var(--text-muted);">
+          RX {{ p.rxRate }} · TX {{ p.txRate }}
+        </div>
+      </div>
     </div>
   </div>
 
@@ -168,6 +326,7 @@ onMounted(() => {
         <p class="panel-sub">
           Stream:
           <span :class="['badge', wsConnected ? 'badge-ok' : 'badge-warn']">
+            <span :class="['pulse-dot', { off: !wsConnected }]" />
             {{ wsConnected ? 'WebSocket Live' : 'Reconnecting' }}
           </span>
         </p>
@@ -305,6 +464,78 @@ onMounted(() => {
         v-model:page="logPage"
         v-model:page-size="logPageSize"
       />
+    </div>
+  </div>
+
+  <div class="dash-grid-2">
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>Top Talkers &amp; Protocols</h2>
+          <p class="panel-sub">Active session distribution from netfilter conntrack</p>
+        </div>
+        <button @click="loadConntrack">Refresh</button>
+      </div>
+      <div class="panel-body" style="display: grid; gap: 12px;">
+        <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;">
+          <div v-for="pb in protocolBreakdown" :key="pb.proto" class="port-card" style="padding: 8px 10px;">
+            <div style="display: flex; justify-content: space-between; font-size: 11.5px;">
+              <span class="mono">{{ pb.proto }}</span>
+              <span class="mono">{{ pb.pct }}%</span>
+            </div>
+            <div class="meter-track"><div class="meter-fill" :style="{ width: `${pb.pct}%` }" /></div>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Source IP</th><th>Sessions</th><th>Bytes</th></tr></thead>
+            <tbody>
+              <tr v-for="t in topTalkers" :key="t.ip">
+                <td class="mono">{{ t.ip }}</td>
+                <td class="mono">{{ t.conns }}</td>
+                <td class="mono">{{ formatBytes(t.bytes) }}</td>
+              </tr>
+              <tr v-if="!topTalkers.length">
+                <td colspan="3" style="color: var(--text-muted);">No active sessions yet.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>Security &amp; Recent Drops</h2>
+          <p class="panel-sub">
+            Threat Filter:
+            <span :class="['badge', cfg?.threat_filter?.enabled ? 'badge-ok' : 'badge-muted']">
+              {{ cfg?.threat_filter?.enabled ? 'Enabled' : 'Disabled' }}
+            </span>
+            <span class="mono" style="margin-left: 8px; font-size: 11px;">
+              {{ (cfg?.threat_filter?.custom_blocked || []).length }} custom domains · {{ totalFeedEntries }} feed entries
+            </span>
+          </p>
+        </div>
+        <button @click="loadFirewallLogs">Refresh</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Event</th><th>Source</th><th>Destination</th><th>Proto</th></tr></thead>
+          <tbody>
+            <tr v-for="(l, idx) in recentDrops" :key="idx">
+              <td><span :class="['badge', l.prefix.includes('DROP') ? 'badge-err' : 'badge-ok']">{{ l.prefix }}</span></td>
+              <td class="mono">{{ l.src_ip || '-' }}<span v-if="l.src_port">:{{ l.src_port }}</span></td>
+              <td class="mono">{{ l.dst_ip || '-' }}<span v-if="l.dst_port">:{{ l.dst_port }}</span></td>
+              <td class="mono">{{ l.protocol || '-' }}</td>
+            </tr>
+            <tr v-if="!recentDrops.length">
+              <td colspan="4" style="color: var(--text-muted);">No recent firewall drop events.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   </div>
 </template>

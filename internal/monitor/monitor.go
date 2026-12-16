@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -63,12 +64,25 @@ type Overview struct {
 	Arch            string             `json:"arch"`
 	CPUs            int                `json:"cpus"`
 	UptimeSec       int64              `json:"uptime_sec"`
+	HostUptimeSec   int64              `json:"host_uptime_sec,omitempty"`
 	MemAllocMB      uint64             `json:"mem_alloc_mb"`
+	CPUPercent      float64            `json:"cpu_percent"`
+	LoadAvg         string             `json:"load_avg,omitempty"`
+	HostMemUsedMB   uint64             `json:"host_mem_used_mb"`
+	HostMemTotalMB  uint64             `json:"host_mem_total_mb"`
+	DiskUsedGB      float64            `json:"disk_used_gb"`
+	DiskTotalGB     float64            `json:"disk_total_gb"`
+	DiskPercent     float64            `json:"disk_percent"`
 	ActiveConntrack int                `json:"active_conntrack"`
 	Interfaces      []InterfaceTraffic `json:"interfaces"`
 }
 
-var startTime = time.Now()
+var (
+	startTime   = time.Now()
+	cpuMu       sync.Mutex
+	prevCPUTot  uint64
+	prevCPUIdle uint64
+)
 
 // Collect gathers real system and network metrics without fabricated placeholders.
 func Collect() Overview {
@@ -88,8 +102,114 @@ func Collect() Overview {
 	if runtime.GOOS == "linux" {
 		ov.Interfaces = readProcNetDev("/proc/net/dev")
 		ov.ActiveConntrack = countConntrack("/proc/sys/net/netfilter/nf_conntrack_count", "/proc/net/nf_conntrack")
+		ov.CPUPercent = readProcCPUPercent("/proc/stat")
+		ov.LoadAvg = readProcLoadAvg("/proc/loadavg")
+		ov.HostMemUsedMB, ov.HostMemTotalMB = readProcMemInfo("/proc/meminfo")
+		ov.HostUptimeSec = readProcUptime("/proc/uptime")
+		ov.DiskUsedGB, ov.DiskTotalGB, ov.DiskPercent = readRootDiskUsage()
 	}
 	return ov
+}
+
+func readProcCPUPercent(path string) float64 {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if !strings.HasPrefix(line, "cpu ") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 5 {
+			return 0
+		}
+		var total, idle uint64
+		for i := 1; i < len(fields); i++ {
+			v, _ := strconv.ParseUint(fields[i], 10, 64)
+			total += v
+			if i == 4 || i == 5 { // idle + iowait
+				idle += v
+			}
+		}
+		cpuMu.Lock()
+		defer cpuMu.Unlock()
+		if prevCPUTot == 0 || total <= prevCPUTot {
+			prevCPUTot = total
+			prevCPUIdle = idle
+			return 0
+		}
+		dt := total - prevCPUTot
+		di := uint64(0)
+		if idle > prevCPUIdle {
+			di = idle - prevCPUIdle
+		}
+		prevCPUTot = total
+		prevCPUIdle = idle
+		pct := float64(dt-di) * 100.0 / float64(dt)
+		if pct < 0 {
+			return 0
+		}
+		if pct > 100 {
+			return 100
+		}
+		return float64(int(pct*10)) / 10
+	}
+	return 0
+}
+
+func readProcLoadAvg(path string) string {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	fields := strings.Fields(string(raw))
+	if len(fields) >= 3 {
+		return strings.Join(fields[:3], " ")
+	}
+	return ""
+}
+
+func readProcMemInfo(path string) (usedMB, totalMB uint64) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return 0, 0
+	}
+	var totalKB, availKB uint64
+	for _, line := range strings.Split(string(raw), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			continue
+		}
+		switch fields[0] {
+		case "MemTotal:":
+			totalKB, _ = strconv.ParseUint(fields[1], 10, 64)
+		case "MemAvailable:":
+			availKB, _ = strconv.ParseUint(fields[1], 10, 64)
+		}
+	}
+	if totalKB == 0 {
+		return 0, 0
+	}
+	totalMB = totalKB / 1024
+	if availKB <= totalKB {
+		usedMB = (totalKB - availKB) / 1024
+	}
+	return usedMB, totalMB
+}
+
+func readProcUptime(path string) int64 {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	fields := strings.Fields(string(raw))
+	if len(fields) > 0 {
+		if sec, err := strconv.ParseFloat(fields[0], 64); err == nil {
+			return int64(sec)
+		}
+	}
+	return 0
 }
 
 func readProcNetDev(path string) []InterfaceTraffic {

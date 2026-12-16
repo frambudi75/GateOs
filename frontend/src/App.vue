@@ -265,11 +265,15 @@ onBeforeUnmount(() => {
       </header>
 
       <main class="workspace" v-if="cfg">
-        <div v-if="notice" :class="['banner', notice.kind === 'err' ? 'banner-err' : 'banner-ok']">
-          <span>{{ notice.msg }}</span>
-          <button @click="notice = null">Dismiss</button>
-        </div>
+        <Transition name="fade-slide">
+          <div v-if="notice" :class="['banner', notice.kind === 'err' ? 'banner-err' : 'banner-ok']">
+            <span>{{ notice.msg }}</span>
+            <button @click="notice = null">Dismiss</button>
+          </div>
+        </Transition>
 
+        <Transition name="fade-slide" mode="out-in">
+        <div :key="activeTab">
         <template v-if="activeTab === 'overview'">
           <div class="kpi-grid">
             <div class="kpi-card">
@@ -288,13 +292,17 @@ onBeforeUnmount(() => {
               <div class="kpi-sub">{{ overview?.os || 'linux' }} / {{ overview?.arch || 'amd64' }}</div>
             </div>
             <div class="kpi-card">
-              <div class="kpi-label">Control Plane Mem</div>
-              <div class="kpi-value">{{ overview?.mem_alloc_mb ?? 0 }} MB</div>
-              <div class="kpi-sub">Uptime {{ overview?.uptime_sec ?? 0 }}s</div>
+              <div class="kpi-label">Host CPU &amp; RAM</div>
+              <div class="kpi-value">{{ overview?.cpu_percent ?? 0 }}% CPU</div>
+              <div class="kpi-sub">
+                {{ overview?.host_mem_used_mb ?? 0 }} / {{ overview?.host_mem_total_mb ?? 0 }} MB · App {{ overview?.mem_alloc_mb ?? 0 }} MB
+              </div>
             </div>
           </div>
 
           <MonitoringPanel
+            :cfg="cfg"
+            :nics="nics"
             :overview="overview"
             :prev-traffic="prevTraffic"
             :curr-traffic-ts="currTrafficTs"
@@ -343,6 +351,8 @@ onBeforeUnmount(() => {
           :is-admin="isAdmin"
           @notify="notify"
         />
+        </div>
+        </Transition>
       </main>
     </div>
   </div>

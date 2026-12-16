@@ -5,6 +5,7 @@ Semua perubahan penting pada proyek GateOS dicatat di file ini. Format mengikuti
 ## [v0.5.0] — 2026-12-16
 
 ### Added
+- **Dashboard Overview Lengkap & Micro-Interaksi**: panel *Host System Resources* (CPU %, Load Avg, RAM Host, Root Disk `/` dengan progress bar animasi), kartu status *Interfaces & Zone*, *Top Talkers & Protocol Breakdown* (`TCP`/`UDP`/`ICMP`), *Security & Recent Drops*, pulse indicator live, serta transisi tab halus (`fade-slide`).
 - **Halaman About & Updates (`AboutPanel.vue`)**: menampilkan versi GateOS, commit, build date, distro Linux, kernel, CPU, RAM, uptime, dan config SHA-256.
 - **Self-Update dari GitHub Releases**: endpoint `GET /api/v1/system/update/check` dan `POST /api/v1/system/update/apply` untuk cek rilis terbaru, unduh binary `gateosd-<os>-<arch>`, verifikasi ELF + SHA-256, ganti binary atomik, dan restart `gateosd`.
 - **GitHub Actions Release Workflow (`.github/workflows/release.yml`)**: build otomatis `gateosd-linux-amd64`, `gateosd-linux-arm64`, dan `checksums.txt` saat tag `v*` di-push.

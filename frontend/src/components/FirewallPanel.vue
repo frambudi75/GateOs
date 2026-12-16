@@ -14,6 +14,51 @@ const emit = defineEmits<{
   (e: 'notify', kind: 'ok' | 'err', msg: string): void
 }>()
 
+const blockForm = reactive({
+  ip: '',
+  label: ''
+})
+
+const blockedClients = computed(() =>
+  (props.cfg.policies || []).filter(
+    (p) => p.action === 'drop' && p.src_addr && p.src_addr !== 'any' && p.dst_zone === 'WAN'
+  )
+)
+
+async function quickBlockInternet() {
+  const ip = blockForm.ip.trim()
+  if (!ip) {
+    emit('notify', 'err', 'Enter a client IP or CIDR to block (e.g. 10.10.1.50).')
+    return
+  }
+  const hasLAN = (props.cfg.zones || []).some((z) => z.id === 'LAN')
+  const hasWAN = (props.cfg.zones || []).some((z) => z.id === 'WAN')
+  const srcZone = hasLAN ? 'LAN' : props.cfg.zones?.[0]?.id || 'LAN'
+  const dstZone = hasWAN ? 'WAN' : props.cfg.zones?.[1]?.id || 'WAN'
+  const label = blockForm.label.trim()
+  try {
+    await api.addPolicy({
+      priority: 20,
+      name: label ? `Block Internet: ${label}` : `Block Internet: ${ip}`,
+      enabled: true,
+      src_zone: srcZone,
+      dst_zone: dstZone,
+      src_addr: ip,
+      dst_addr: 'any',
+      protocol: 'any',
+      action: 'drop',
+      nat: false,
+      log: true
+    })
+    blockForm.ip = ''
+    blockForm.label = ''
+    emit('notify', 'ok', `Internet access blocked for ${ip} (staged). Click Apply Changes to enforce.`)
+    emit('refresh')
+  } catch (e: any) {
+    emit('notify', 'err', e.message)
+  }
+}
+
 const pol = reactive({
   priority: 50,
   name: '',
@@ -181,6 +226,28 @@ async function removeNAT(id: number) {
 </script>
 
 <template>
+  <div class="panel" v-if="isAdmin">
+    <div class="panel-head">
+      <div>
+        <h2>Quick Block Client Internet (IP / PC)</h2>
+        <p class="panel-sub">Cut internet access (<code>LAN → WAN</code>, Priority 20 <code>drop</code>) for a specific PC or subnet. Click <strong>Apply Changes</strong> after blocking.</p>
+      </div>
+    </div>
+    <div class="panel-body form-grid">
+      <div class="field"><label>Client IP / CIDR</label><input v-model="blockForm.ip" placeholder="10.10.1.50" /></div>
+      <div class="field"><label>PC / Note (optional)</label><input v-model="blockForm.label" placeholder="PC-Kasir" /></div>
+      <button class="danger" @click="quickBlockInternet">Block Internet</button>
+    </div>
+    <div v-if="blockedClients.length" class="panel-body" style="border-top: 1px solid var(--border); display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+      <span style="font-size: 12px; color: var(--text-secondary);">Blocked Clients:</span>
+      <span v-for="b in blockedClients" :key="b.id" class="badge badge-err" style="gap: 8px; padding: 4px 10px;">
+        <span class="mono">{{ b.src_addr }}</span>
+        <span v-if="b.name">({{ b.name.replace(/^Block Internet:\s*/i, '') }})</span>
+        <button style="padding: 1px 6px; font-size: 11px;" @click="removePolicy(b.id)">Unblock</button>
+      </span>
+    </div>
+  </div>
+
   <div class="panel">
     <div class="panel-head">
       <div>

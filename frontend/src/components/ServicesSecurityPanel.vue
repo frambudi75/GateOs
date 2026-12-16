@@ -265,6 +265,45 @@ async function removeDNSRecord(idx: number) {
   }
 }
 
+function findBlockedPolicy(ip: string) {
+  return (props.cfg.policies || []).find(
+    (p) => p.action === 'drop' && p.dst_zone === 'WAN' && (p.src_addr === ip || p.src_addr === `${ip}/32`)
+  )
+}
+
+async function blockLeaseInternet(ip: string, hostname: string) {
+  try {
+    const label = hostname && hostname !== '-' ? `${hostname} (${ip})` : ip
+    await api.addPolicy({
+      priority: 20,
+      name: `Block Internet: ${label}`,
+      enabled: true,
+      src_zone: 'LAN',
+      dst_zone: 'WAN',
+      src_addr: ip,
+      dst_addr: 'any',
+      protocol: 'any',
+      action: 'drop',
+      nat: false,
+      log: true
+    })
+    emit('notify', 'ok', `Internet blocked for ${ip} (staged). Click Apply Changes to enforce.`)
+    emit('refresh')
+  } catch (e: any) {
+    emit('notify', 'err', e.message)
+  }
+}
+
+async function unblockLeaseInternet(id: number, ip: string) {
+  try {
+    await api.deletePolicy(id)
+    emit('notify', 'ok', `Internet unblocked for ${ip} (staged). Click Apply Changes to enforce.`)
+    emit('refresh')
+  } catch (e: any) {
+    emit('notify', 'err', e.message)
+  }
+}
+
 onMounted(() => {
   if (props.mode === 'security') void loadFeeds()
   if (props.mode === 'services') void loadDHCPLeases()
@@ -359,16 +398,26 @@ onMounted(() => {
       </div>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Hostname</th><th>IP Address</th><th>MAC Address</th><th>Remaining</th></tr></thead>
+          <thead><tr><th>Hostname</th><th>IP Address</th><th>MAC Address</th><th>Remaining</th><th v-if="isAdmin">Internet</th></tr></thead>
           <tbody>
             <tr v-for="(l, idx) in pagedLeases" :key="idx">
               <td>{{ l.hostname }}</td>
               <td class="mono">{{ l.ip }}</td>
               <td class="mono">{{ l.mac }}</td>
               <td class="mono">{{ formatLeaseRemaining(l.expires_in_sec) }}</td>
+              <td v-if="isAdmin">
+                <button
+                  v-if="findBlockedPolicy(l.ip)"
+                  class="cyan"
+                  @click="unblockLeaseInternet(findBlockedPolicy(l.ip)!.id, l.ip)"
+                >
+                  Unblock
+                </button>
+                <button v-else class="danger" @click="blockLeaseInternet(l.ip, l.hostname)">Block Inet</button>
+              </td>
             </tr>
             <tr v-if="!filteredLeases.length">
-              <td colspan="4" style="color: var(--text-muted);">No active DHCP leases found.</td>
+              <td :colspan="isAdmin ? 5 : 4" style="color: var(--text-muted);">No active DHCP leases found.</td>
             </tr>
           </tbody>
         </table>

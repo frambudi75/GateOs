@@ -82,9 +82,11 @@ cd "$WORKDIR"
 
 KERNEL_PKG="linux-image-${ARCH}"
 DI_MODE="live"
+EXTRA_LB_OPTS=()
 if lb --version 2>/dev/null | grep -q '^3\.0~'; then
-    echo "[auto] Detected legacy Ubuntu live-build 3.0~; using --debian-installer false to avoid Contents-${ARCH}.gz 404"
+    echo "[auto] Detected legacy Ubuntu live-build 3.0~; using --debian-installer false and --linux-packages none"
     DI_MODE="false"
+    EXTRA_LB_OPTS+=(--linux-packages none)
 fi
 
 lb config \
@@ -96,7 +98,7 @@ lb config \
     --mirror-bootstrap "http://deb.debian.org/debian" \
     --mirror-chroot "http://deb.debian.org/debian" \
     --mirror-binary "http://deb.debian.org/debian" \
-    --linux-packages none \
+    "${EXTRA_LB_OPTS[@]}" \
     --security false \
     --apt-source-archives false \
     --debian-installer "$DI_MODE"

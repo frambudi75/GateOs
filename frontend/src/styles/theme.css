@@ -157,10 +157,16 @@ body {
 }
 
 .workspace {
-  padding: 18px 20px;
+  padding: 20px 22px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 18px;
+}
+
+.tab-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
 }
 
 .kpi-grid {
@@ -204,7 +210,8 @@ body {
 }
 
 .panel-head {
-  padding: 12px 16px;
+  padding: 13px 16px;
+  background: rgba(15, 23, 42, 0.45);
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
@@ -341,15 +348,15 @@ button.danger {
 
 .form-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
   align-items: end;
 }
 
 .field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
 }
 
 .field label {

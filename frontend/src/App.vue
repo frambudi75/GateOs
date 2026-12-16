@@ -273,7 +273,7 @@ onBeforeUnmount(() => {
         </Transition>
 
         <Transition name="fade-slide" mode="out-in">
-        <div :key="activeTab">
+        <div :key="activeTab" class="tab-stack">
         <template v-if="activeTab === 'overview'">
           <div class="kpi-grid">
             <div class="kpi-card">

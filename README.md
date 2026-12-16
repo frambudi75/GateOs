@@ -147,7 +147,7 @@ Requirements: **Go 1.22+** and **Node.js 20+**.
    ```bash
    cd frontend && npm install && npm run build && cd ..
    ```
-3. Start `gateosd` locally (non-Linux hosts run inapt-get  dry-run mode without modifying host networking):
+3. Start `gateosd` locally (non-Linux hosts run in dry-run mode without modifying host networking):
    ```bash
    go run ./cmd/gateosd -config ./dev-data/config.json -runtime ./dev-data/run -feeds ./dev-data/feeds -tls ./dev-data/tls
    ```

@@ -132,62 +132,37 @@ Gunakan identitas interface yang stabil dan pemetaan logical port agar konfigura
 
 Struktur project perlu mendukung pemisahan komponen dan pengembangan jangka panjang.
 
-Contoh struktur yang direkomendasikan:
+Struktur aktual repository (`v0.5.1`):
 
 ```text
-GateOS/
+GateOs/
 ├── cmd/
-│   ├── gateosd/
-│   └── gateos-cli/
+│   ├── gateosd/             # Control plane daemon + embedded Web UI
+│   └── gateos-tui/          # Loopback console TUI
 │
 ├── internal/
-│   ├── api/
-│   ├── auth/
-│   ├── config/
-│   ├── network/
-│   ├── firewall/
-│   ├── routing/
-│   ├── nat/
-│   ├── dhcp/
-│   ├── dns/
-│   ├── vpn/
-│   ├── monitoring/
-│   ├── hardware/
-│   ├── backup/
-│   ├── audit/
-│   └── system/
+│   ├── api/                 # REST API, WebSocket, RBAC, CSRF, self-updater
+│   ├── audit/               # Immutable JSONL audit trail
+│   ├── auth/                # PAM + PBKDF2 + SHA-256 session store
+│   ├── config/              # Single-source JSON config schema & defaults
+│   ├── discovery/           # Linux sysfs NIC discovery & MAC binding
+│   ├── executor/            # Transactional Safe Apply + rollback watchdog
+│   ├── feeds/               # Threat intelligence feed downloader
+│   ├── monitor/             # Host CPU/RAM/disk, conntrack, logs, Suricata EVE
+│   ├── renderer/            # nftables, networkd, dnsmasq, WireGuard, Suricata
+│   ├── tlsutil/             # Self-signed HTTPS cert generator
+│   ├── version/             # Build-time version/commit/repo metadata
+│   ├── vpn/                 # WireGuard keygen & peer provisioning
+│   └── web/                 # go:embed static bundle (dist/)
 │
-├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   ├── layouts/
-│   │   ├── pages/
-│   │   ├── services/
-│   │   ├── stores/
-│   │   └── router/
-│   └── package.json
-│
+├── frontend/                # Vue 3 + TypeScript + Vite SPA
 ├── deploy/
-│   ├── systemd/
-│   ├── installer/
-│   ├── image/
-│   └── packaging/
-│
-├── docs/
-│   ├── architecture/
-│   ├── installation/
-│   ├── networking/
-│   ├── firewall/
-│   ├── security/
-│   └── development/
-│
-├── tests/
-├── scripts/
+│   └── debian/              # build-iso.sh, install.sh, systemd units, sysctl
+├── docs/                    # Architecture, API, Deployment, Security, Roadmap
+├── scripts/                 # build-release.sh, generate-vm-images.sh
 ├── go.mod
 └── README.md
 ```
-
-Struktur ini merupakan target pengorganisasian, bukan instruksi untuk langsung memindahkan semua file. Migrasi harus dilakukan bertahap sambil menjaga kompatibilitas dan test yang sudah ada.
 
 ---
 
@@ -482,11 +457,11 @@ Dibangun dengan arsitektur modular, keamanan berlapis, dukungan multi-platform, 
 
 
 
-Saran saya untuk langkah pertama
-Jangan langsung mengerjakan semua roadmap. Saya justru menyarankan kita mulai dari P0 — Foundation & Security.
+## 10. Next Engineering Priorities
 
-Ada tiga hal yang harus dipastikan sebelum UI baru dibuat:
-1. Firewall engine benar-benar aman dan tidak memutus akses administrator akibat kesalahan konfigurasi.
-2. Konfigurasi jaringan tetap konsisten meskipun perangkat memiliki NIC berbeda.
-3. Backend memiliki API dan struktur modul yang stabil untuk menjadi fondasi frontend modern.
-Setelah tiga hal itu beres, baru kita bangun tampilan GateOS dengan identitas visual sendiri. Dengan begitu, GateOS bukan cuma terlihat profesional, tetapi juga punya fondasi teknis yang bisa dipertanggungjawabkan
+Setelah P0–P3 selesai dan mayoritas P4 terimplementasi pada `v0.5.1`, fokus pengembangan berikutnya adalah:
+
+1. **Validasi Perangkat Keras ARM64 & Bare-Metal NIC:** Menguji image `arm64` serta berbagai driver NIC fisik (`igb`, `igc`, `ixgbe`, `r8169`) di luar lingkungan VM `virtio_net`.
+2. **Validasi Multi-Node HA & Suricata Inline IPS:** Menguji failover VRRP `keepalived` antar 2 node dan tuning ruleset Emerging Threats pada mode `ips` (`nfqueue`) di traffic nyata.
+3. **Custom TLS Certificate Management:** Menambahkan tampilan info masa berlaku sertifikat HTTPS dan unggah sertifikat/CA internal dari Web UI.
+4. **Refaktor Struktur & Modularisasi Lanjutan:** Menyelesaikan item P0 yang tersisa (`Rapikan struktur project`) secara bertahap tanpa memecah API yang sudah stabil.

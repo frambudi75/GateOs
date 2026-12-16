@@ -217,7 +217,8 @@ onMounted(() => {
         </div>
         <div class="field" style="margin-bottom: 10px;">
           <label>Custom Blocked Domains (one per line)</label>
-          <textarea v-model="tf.customRaw" rows="3" :disabled="!isAdmin"></textarea>
+          <textarea v-model="tf.customRaw" rows="3" placeholder="example.com&#10;ads.example.net" :disabled="!isAdmin"></textarea>
+          <span class="panel-sub">Domains entered here are blocked (sinkholed to <code>0.0.0.0</code>) for LAN clients using GateOS as DNS. Save Filter, then click Apply Changes.</span>
         </div>
         <button v-if="isAdmin" class="primary" @click="saveThreatFilter">Save Filter</button>
       </div>
@@ -270,7 +271,12 @@ onMounted(() => {
     </div>
 
     <div class="panel">
-      <div class="panel-head"><h2>DNS Resolver &amp; Forwarders</h2></div>
+      <div class="panel-head">
+        <div>
+          <h2>DNS Resolver &amp; Forwarders</h2>
+          <p class="panel-sub">GateOS bypasses ISP DNS (<code>no-resolv</code>) and uses these upstream servers (default <code>1.1.1.1, 9.9.9.9</code>) to avoid ISP DNS filtering. Point client DNS to GateOS LAN IP, or use a local encrypted DoH/DoT proxy (e.g. <code>127.0.0.1#5353</code>).</p>
+        </div>
+      </div>
       <div class="panel-body form-grid">
         <div class="field"><label>Local Domain</label><input v-model="dns.local_domain" :disabled="!isAdmin" /></div>
         <div class="field"><label>Upstream Servers (comma-sep)</label><input v-model="dns.upstreamRaw" :disabled="!isAdmin" /></div>

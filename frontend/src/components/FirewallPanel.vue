@@ -14,6 +14,7 @@ const emit = defineEmits<{
 }>()
 
 const pol = reactive({
+  priority: 50,
   name: '',
   src_zone: 'LAN',
   dst_zone: 'WAN',
@@ -43,6 +44,7 @@ async function addPolicy() {
       .filter((n) => !Number.isNaN(n) && n > 0)
 
     await api.addPolicy({
+      priority: Number(pol.priority) || 0,
       name: pol.name || `${pol.src_zone} to ${pol.dst_zone}`,
       enabled: true,
       src_zone: pol.src_zone,
@@ -141,6 +143,7 @@ async function removeNAT(id: number) {
       <table>
         <thead>
           <tr>
+            <th>Priority</th>
             <th>ID</th>
             <th>Name</th>
             <th>Zones</th>
@@ -152,7 +155,8 @@ async function removeNAT(id: number) {
           </tr>
         </thead>
         <tbody>
-          <tr v-for="p in cfg.policies" :key="p.id">
+          <tr v-for="p in [...cfg.policies].sort((a, b) => a.priority - b.priority)" :key="p.id">
+            <td class="mono">{{ p.priority }}</td>
             <td class="mono">#{{ p.id }}</td>
             <td>{{ p.name }}</td>
             <td class="mono">{{ p.src_zone }} → {{ p.dst_zone }}</td>
@@ -170,8 +174,10 @@ async function removeNAT(id: number) {
         </tbody>
       </table>
     </div>
-    <div v-if="isAdmin" class="panel-body form-grid" style="border-top: 1px solid var(--border);">
-      <div class="field"><label>Name</label><input v-model="pol.name" placeholder="Allow HTTPS" /></div>
+    <div v-if="isAdmin" class="panel-body" style="border-top: 1px solid var(--border);">
+      <div class="form-grid">
+      <div class="field"><label>Priority (lower = first)</label><input v-model.number="pol.priority" type="number" min="1" /></div>
+      <div class="field"><label>Name</label><input v-model="pol.name" placeholder="Block Bad IP / Allow HTTPS" /></div>
       <div class="field">
         <label>Src Zone</label>
         <select v-model="pol.src_zone"><option v-for="z in cfg.zones" :key="z.id" :value="z.id">{{ z.id }}</option></select>
@@ -205,11 +211,20 @@ async function removeNAT(id: number) {
         </select>
       </div>
       <button class="primary" @click="addPolicy">Add Policy</button>
+      </div>
+      <p class="panel-sub" style="margin-top: 8px;">
+        Tip: To block a specific IP or site subnet, set <strong>Priority &lt; 100</strong> (e.g. <code>10</code>) with <strong>Action = drop</strong> so it runs before <em>Allow LAN to WAN (100)</em>.
+      </p>
     </div>
   </div>
 
   <div class="panel">
-    <div class="panel-head"><h2>Port Forwarding (DNAT)</h2></div>
+    <div class="panel-head">
+      <div>
+        <h2>Port Forwarding (DNAT)</h2>
+        <p class="panel-sub">After adding a DNAT rule from WAN, add an <strong>accept</strong> policy (WAN → LAN) for the internal IP &amp; port.</p>
+      </div>
+    </div>
     <div class="table-wrap">
       <table>
         <thead>

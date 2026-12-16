@@ -112,7 +112,7 @@ export const api = {
   deleteRoute: (id: number) =>
     request<{ deleted: number }>(`/api/v1/routes/${id}`, { method: 'DELETE' }),
 
-  addPolicy: (policy: Omit<Policy, 'id' | 'priority'>) =>
+  addPolicy: (policy: Omit<Policy, 'id' | 'priority'> & { priority?: number }) =>
     request<Policy>('/api/v1/policies', { method: 'POST', body: JSON.stringify(policy) }),
   deletePolicy: (id: number) =>
     request<{ deleted: number }>(`/api/v1/policies/${id}`, { method: 'DELETE' }),

@@ -2,7 +2,8 @@
 
 **GateOS** is an independent, Linux-based **Network Security Platform** that unifies stateful firewall policy control, hardware-abstracted network management, threat defense, VPN connectivity, and real-time telemetry in a single appliance-ready system.
 
-> **Positioning:** Built for network administrators, infrastructure engineers, and security developers who want a transparent, modular alternative to proprietary firewall appliances—without moving packet forwarding out of the Linux kernel.
+> **Positioning:** Built for network administrators, infrastructure engineers, and security developers who want a transparent, modular alternative to proprietary firewall appliances—without moving packet forwarding out of the Linux kernel.  
+> **Release Status:** **Beta (`v0.5.1`)** — Core firewall, live telemetry, ISO installer, and GitHub self-update are verified on Debian 12 / Proxmox VE (`x86_64`); see the [Feature & Verification Matrix](#feature--verification-matrix) below.
 
 ---
 
@@ -72,8 +73,22 @@ GateOS ships with an embedded **Vue 3 + TypeScript** Web UI (compiled into `gate
 | Debian 12 (Bookworm) Bare-Metal / VM | `x86_64` | Verified on Proxmox VE / KVM (`live-image-amd64.hybrid.iso` + 1-click GitHub Release updater) |
 | Hypervisors (KVM/QEMU, Proxmox VE, VMware) | `x86_64` | `.qcow2` / `.vmdk` & live-installer `.iso` builders included |
 
-- **Minimum Requirements:** 1+ vCPU (`amd64` or `arm64`), 512 MB RAM, 4 GB storage (8 GB recommended for logs and threat feeds), and at least 2 Ethernet NICs (1 WAN, 1 LAN) for gateway deployments.
-- **NIC Compatibility:** Hardware-independent MAC-based mapping via Linux `sysfs`; see [Hardware Compatibility Matrix](docs/hardware-matrix.md) for tested kernel drivers (`igb`, `igc`, `ixgbe`, `r8169`, `virtio_net`, `vmxnet3`).
+- **Minimum Requirements:** 1+ vCPU (`amd64` or `arm64`), **512 MB RAM** for base gateway (2 GB+ recommended when enabling **Suricata IDS/IPS**), 4 GB storage (8–16 GB recommended for logs and ET rulesets), and 2+ Ethernet NICs (or 1 NIC in lab/VLAN mode).
+- **NIC Compatibility:** Hardware-independent MAC-based mapping via Linux `sysfs`; see [Hardware Compatibility Matrix](docs/hardware-matrix.md) for kernel drivers (`igb`, `igc`, `ixgbe`, `r8169`, `virtio_net`, `vmxnet3`).
+
+### Feature & Verification Matrix
+
+| Capability | Implementation Status | Verification Level |
+|---|---|---|
+| ISO Installer (`build-iso.sh`) & First-Boot Recovery | Implemented | Verified on Proxmox VE / Debian 12 (`x86_64`) |
+| `nftables` Policies, Priority, 1-Click Client Block, DNAT/SNAT | Implemented | Verified on live VM + unit-tested (`internal/renderer`) |
+| `systemd-networkd` Static/DHCP IP, VLAN, Routing | Implemented | Verified on live VM (`virtio_net`) + unit-tested |
+| `dnsmasq` DHCP Pools, Active Leases, DNS Overrides, Sinkhole | Implemented | Verified on live VM + unit-tested (`internal/api`) |
+| Threat Feeds (URLhaus, Phishing Army, StevenBlack, Spamhaus) | Implemented | Verified on live VM + unit-tested (`internal/feeds`) |
+| Suricata IDS/IPS + Emerging Threats Open + Security Alerts | Implemented | Package (`bookworm-backports`) & UI integrated; live traffic tuning ongoing |
+| GitHub Releases 1-Click Self-Update (`0.5.0` → `0.5.1`) | Implemented | Verified end-to-end on live VM |
+| WireGuard, IPsec (`swanctl`), VRRP HA (`keepalived`), ARM64 | Implemented | Cross-compiled & unit-tested; multi-node / ARM64 hardware validation pending |
+| Security Architecture & Threat Model | Documented | See [docs/security/threat-model.md](docs/security/threat-model.md) |
 
 ---
 

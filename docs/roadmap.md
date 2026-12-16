@@ -3,7 +3,7 @@
 **Dokumen:** Rencana Pengembangan Arsitektur dan Revisi Produk  
 **Produk:** GateOS  
 **Arah Produk:** Independent Network Security & Firewall Platform  
-**Status:** Proposed Architecture  
+**Status:** Active Implementation (`v0.5.1` Beta)  
 **Target:** Bare-metal appliance, mini PC, server rack, dan virtual machine
 
 ---
@@ -379,8 +379,8 @@ Pengembangan dilakukan secara bertahap. Fokus pertama bukan menambah sebanyak mu
 
 - [x] Automated installation.
 - [x] Hardware compatibility matrix.
-- [x] x86_64 appliance image.
-- [x] ARM64 build and testing.
+- [x] x86_64 appliance image (verified on Proxmox VE / KVM).
+- [ ] ARM64 hardware validation (cross-compile binary & ISO builder ready; live ARM64 hardware test pending).
 - [x] VM image.
 - [x] Configuration backup and restore.
 - [x] Update management.

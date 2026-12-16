@@ -63,8 +63,8 @@ async function loadAll() {
       api.multiWAN().catch(() => ({ wan_members: [] })),
       api.monitorOverview().catch(() => null)
     ])
-    nics.value = nicRes.nics
-    wanMembers.value = mwRes.wan_members
+    nics.value = nicRes.nics || []
+    wanMembers.value = mwRes.wan_members || []
     if (ov) overview.value = ov
   } catch (e: any) {
     notify('err', e.message)
@@ -261,12 +261,12 @@ onBeforeUnmount(() => {
           <div class="kpi-grid">
             <div class="kpi-card">
               <div class="kpi-label">Interfaces</div>
-              <div class="kpi-value">{{ cfg.interfaces.length }}</div>
-              <div class="kpi-sub">{{ wanMembers.length }} active WAN</div>
+              <div class="kpi-value">{{ (cfg.interfaces || []).length }}</div>
+              <div class="kpi-sub">{{ (wanMembers || []).length }} active WAN</div>
             </div>
             <div class="kpi-card">
               <div class="kpi-label">Firewall Policies</div>
-              <div class="kpi-value">{{ cfg.policies.length }}</div>
+              <div class="kpi-value">{{ (cfg.policies || []).length }}</div>
               <div class="kpi-sub">{{ (cfg.nat_rules || []).length }} NAT rules</div>
             </div>
             <div class="kpi-card">

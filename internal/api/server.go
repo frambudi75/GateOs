@@ -172,8 +172,15 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) handleListNICs(w http.ResponseWriter, _ *http.Request) {
 	nics, err := discovery.ScanNICs(s.sysfsPath)
 	if err != nil {
+		if os.IsNotExist(err) {
+			writeJSON(w, http.StatusOK, map[string]any{"nics": []discovery.PhysicalNIC{}})
+			return
+		}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
+	}
+	if nics == nil {
+		nics = []discovery.PhysicalNIC{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"nics": nics})
 }
@@ -1475,7 +1482,7 @@ func (s *Server) handleMultiWANStatus(w http.ResponseWriter, _ *http.Request) {
 	ifaces := append([]config.Interface(nil), s.cfg.Interfaces...)
 	s.mu.RUnlock()
 
-	var members []wanMember
+	members := make([]wanMember, 0)
 	for _, iface := range ifaces {
 		if iface.Zone != "WAN" || iface.Mode == config.ModeDisabled {
 			continue

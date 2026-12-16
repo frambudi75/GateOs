@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { api } from '../services/api'
-import type { DHCPLease, FeedStatus, GateOSConfig } from '../types/gateos'
+import type { DHCPLease, FeedStatus, GateOSConfig, SecurityEvent } from '../types/gateos'
 import Pagination from './Pagination.vue'
 
 const props = defineProps<{
@@ -17,6 +17,35 @@ const emit = defineEmits<{
 
 const feeds = ref<FeedStatus[]>([])
 const syncing = ref(false)
+const syncingRules = ref(false)
+const secEvents = ref<SecurityEvent[]>([])
+const evPage = ref(1)
+const evPageSize = ref(10)
+const evFilter = ref('')
+watch(evFilter, () => {
+  evPage.value = 1
+})
+const filteredSecEvents = computed(() => {
+  const q = evFilter.value.trim().toLowerCase()
+  if (!q) return secEvents.value
+  return secEvents.value.filter(
+    (e) =>
+      e.signature.toLowerCase().includes(q) ||
+      (e.src_ip || '').toLowerCase().includes(q) ||
+      (e.dst_ip || '').toLowerCase().includes(q) ||
+      e.source.toLowerCase().includes(q)
+  )
+})
+const pagedSecEvents = computed(() => {
+  const start = (evPage.value - 1) * evPageSize.value
+  return filteredSecEvents.value.slice(start, start + evPageSize.value)
+})
+
+const idsForm = reactive({
+  enabled: props.cfg.ids?.enabled ?? false,
+  mode: (props.cfg.ids?.mode || 'ids') as 'ids' | 'ips',
+  nfqueue_num: props.cfg.ids?.nfqueue_num ?? 3
+})
 const leases = ref<DHCPLease[]>([])
 const leasePage = ref(1)
 const leasePageSize = ref(10)
@@ -304,8 +333,46 @@ async function unblockLeaseInternet(id: number, ip: string) {
   }
 }
 
+async function loadSecurityEvents() {
+  try {
+    const res = await api.securityEvents(200)
+    secEvents.value = res.events || []
+  } catch {
+    secEvents.value = []
+  }
+}
+
+async function saveIDS() {
+  try {
+    await api.updateIDS({
+      enabled: idsForm.enabled,
+      mode: idsForm.mode,
+      nfqueue_num: Number(idsForm.nfqueue_num) || 0
+    })
+    emit('notify', 'ok', 'Suricata IDS/IPS settings saved (staged). Click Apply Changes to activate.')
+    emit('refresh')
+  } catch (e: any) {
+    emit('notify', 'err', e.message)
+  }
+}
+
+async function syncIDSRulesNow() {
+  syncingRules.value = true
+  try {
+    const res = await api.updateIDSRules()
+    emit('notify', 'ok', res.message)
+  } catch (e: any) {
+    emit('notify', 'err', e.message)
+  } finally {
+    syncingRules.value = false
+  }
+}
+
 onMounted(() => {
-  if (props.mode === 'security') void loadFeeds()
+  if (props.mode === 'security') {
+    void loadFeeds()
+    void loadSecurityEvents()
+  }
   if (props.mode === 'services') void loadDHCPLeases()
 })
 </script>
@@ -352,6 +419,72 @@ onMounted(() => {
           </tbody>
         </table>
       </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>Suricata IDS/IPS (Malware &amp; Ransomware Detection)</h2>
+          <p class="panel-sub">Inspects gateway traffic for C2 beacons, SMBv1/EternalBlue lateral probes, port scans, and Emerging Threats signatures. Requires <code>suricata</code> installed on the appliance.</p>
+        </div>
+        <button v-if="isAdmin" class="cyan" :disabled="syncingRules" @click="syncIDSRulesNow">
+          {{ syncingRules ? 'Updating Rules...' : 'Update ET Ruleset' }}
+        </button>
+      </div>
+      <div class="panel-body form-grid">
+        <label style="display: flex; align-items: center; gap: 6px;">
+          <input type="checkbox" v-model="idsForm.enabled" :disabled="!isAdmin" />
+          Enable Suricata IDS/IPS
+        </label>
+        <div class="field">
+          <label>Engine Mode</label>
+          <select v-model="idsForm.mode" :disabled="!isAdmin">
+            <option value="ids">IDS (Alert Only)</option>
+            <option value="ips">IPS (Inline Drop via NFQueue)</option>
+          </select>
+        </div>
+        <div class="field" v-if="idsForm.mode === 'ips'">
+          <label>NFQueue Number</label>
+          <input v-model.number="idsForm.nfqueue_num" type="number" min="0" :disabled="!isAdmin" />
+        </div>
+        <button v-if="isAdmin" class="primary" @click="saveIDS">Save IDS/IPS</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>Security Alerts (IDS/IPS &amp; Threat Blocks)</h2>
+          <p class="panel-sub">Real-time alerts from Suricata (<code>eve.json</code>) and <code>GATEOS-THREAT-DROP</code> events.</p>
+        </div>
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <input v-model="evFilter" placeholder="Filter signature, IP..." style="max-width: 220px;" />
+          <button @click="loadSecurityEvents">Refresh Alerts</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Timestamp</th><th>Source</th><th>Severity</th><th>Signature</th><th>Flow</th><th>Action</th></tr></thead>
+          <tbody>
+            <tr v-for="(ev, idx) in pagedSecEvents" :key="idx">
+              <td class="mono">{{ ev.timestamp }}</td>
+              <td class="mono">{{ ev.source }}</td>
+              <td>
+                <span :class="['badge', ev.severity <= 1 ? 'badge-err' : ev.severity === 2 ? 'badge-warn' : 'badge-info']">
+                  {{ ev.severity <= 1 ? 'High' : ev.severity === 2 ? 'Medium' : 'Info' }}
+                </span>
+              </td>
+              <td>{{ ev.signature }}</td>
+              <td class="mono">{{ ev.src_ip || '-' }} → {{ ev.dst_ip || '-' }}</td>
+              <td><span class="badge badge-warn">{{ ev.action || 'alert' }}</span></td>
+            </tr>
+            <tr v-if="!filteredSecEvents.length">
+              <td colspan="6" style="color: var(--text-muted);">No security alerts recorded yet.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <Pagination :total="filteredSecEvents.length" v-model:page="evPage" v-model:page-size="evPageSize" />
     </div>
   </template>
 
@@ -467,6 +600,72 @@ onMounted(() => {
         <button class="cyan" @click="addDNSRecord">Add Override</button>
       </div>
     </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>Suricata IDS/IPS (Malware &amp; Ransomware Detection)</h2>
+          <p class="panel-sub">Inspects gateway traffic for C2 beacons, SMBv1/EternalBlue lateral probes, port scans, and Emerging Threats signatures. Requires <code>suricata</code> installed on the appliance.</p>
+        </div>
+        <button v-if="isAdmin" class="cyan" :disabled="syncingRules" @click="syncIDSRulesNow">
+          {{ syncingRules ? 'Updating Rules...' : 'Update ET Ruleset' }}
+        </button>
+      </div>
+      <div class="panel-body form-grid">
+        <label style="display: flex; align-items: center; gap: 6px;">
+          <input type="checkbox" v-model="idsForm.enabled" :disabled="!isAdmin" />
+          Enable Suricata IDS/IPS
+        </label>
+        <div class="field">
+          <label>Engine Mode</label>
+          <select v-model="idsForm.mode" :disabled="!isAdmin">
+            <option value="ids">IDS (Alert Only)</option>
+            <option value="ips">IPS (Inline Drop via NFQueue)</option>
+          </select>
+        </div>
+        <div class="field" v-if="idsForm.mode === 'ips'">
+          <label>NFQueue Number</label>
+          <input v-model.number="idsForm.nfqueue_num" type="number" min="0" :disabled="!isAdmin" />
+        </div>
+        <button v-if="isAdmin" class="primary" @click="saveIDS">Save IDS/IPS</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>Security Alerts (IDS/IPS &amp; Threat Blocks)</h2>
+          <p class="panel-sub">Real-time alerts from Suricata (<code>eve.json</code>) and <code>GATEOS-THREAT-DROP</code> events.</p>
+        </div>
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <input v-model="evFilter" placeholder="Filter signature, IP..." style="max-width: 220px;" />
+          <button @click="loadSecurityEvents">Refresh Alerts</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Timestamp</th><th>Source</th><th>Severity</th><th>Signature</th><th>Flow</th><th>Action</th></tr></thead>
+          <tbody>
+            <tr v-for="(ev, idx) in pagedSecEvents" :key="idx">
+              <td class="mono">{{ ev.timestamp }}</td>
+              <td class="mono">{{ ev.source }}</td>
+              <td>
+                <span :class="['badge', ev.severity <= 1 ? 'badge-err' : ev.severity === 2 ? 'badge-warn' : 'badge-info']">
+                  {{ ev.severity <= 1 ? 'High' : ev.severity === 2 ? 'Medium' : 'Info' }}
+                </span>
+              </td>
+              <td>{{ ev.signature }}</td>
+              <td class="mono">{{ ev.src_ip || '-' }} → {{ ev.dst_ip || '-' }}</td>
+              <td><span class="badge badge-warn">{{ ev.action || 'alert' }}</span></td>
+            </tr>
+            <tr v-if="!filteredSecEvents.length">
+              <td colspan="6" style="color: var(--text-muted);">No security alerts recorded yet.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <Pagination :total="filteredSecEvents.length" v-model:page="evPage" v-model:page-size="evPageSize" />
+    </div>
   </template>
 
   <template v-else>
@@ -507,6 +706,72 @@ onMounted(() => {
       <div v-if="clientConf" class="panel-body">
         <pre class="code-block">{{ clientConf }}</pre>
       </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>Suricata IDS/IPS (Malware &amp; Ransomware Detection)</h2>
+          <p class="panel-sub">Inspects gateway traffic for C2 beacons, SMBv1/EternalBlue lateral probes, port scans, and Emerging Threats signatures. Requires <code>suricata</code> installed on the appliance.</p>
+        </div>
+        <button v-if="isAdmin" class="cyan" :disabled="syncingRules" @click="syncIDSRulesNow">
+          {{ syncingRules ? 'Updating Rules...' : 'Update ET Ruleset' }}
+        </button>
+      </div>
+      <div class="panel-body form-grid">
+        <label style="display: flex; align-items: center; gap: 6px;">
+          <input type="checkbox" v-model="idsForm.enabled" :disabled="!isAdmin" />
+          Enable Suricata IDS/IPS
+        </label>
+        <div class="field">
+          <label>Engine Mode</label>
+          <select v-model="idsForm.mode" :disabled="!isAdmin">
+            <option value="ids">IDS (Alert Only)</option>
+            <option value="ips">IPS (Inline Drop via NFQueue)</option>
+          </select>
+        </div>
+        <div class="field" v-if="idsForm.mode === 'ips'">
+          <label>NFQueue Number</label>
+          <input v-model.number="idsForm.nfqueue_num" type="number" min="0" :disabled="!isAdmin" />
+        </div>
+        <button v-if="isAdmin" class="primary" @click="saveIDS">Save IDS/IPS</button>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <div>
+          <h2>Security Alerts (IDS/IPS &amp; Threat Blocks)</h2>
+          <p class="panel-sub">Real-time alerts from Suricata (<code>eve.json</code>) and <code>GATEOS-THREAT-DROP</code> events.</p>
+        </div>
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <input v-model="evFilter" placeholder="Filter signature, IP..." style="max-width: 220px;" />
+          <button @click="loadSecurityEvents">Refresh Alerts</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Timestamp</th><th>Source</th><th>Severity</th><th>Signature</th><th>Flow</th><th>Action</th></tr></thead>
+          <tbody>
+            <tr v-for="(ev, idx) in pagedSecEvents" :key="idx">
+              <td class="mono">{{ ev.timestamp }}</td>
+              <td class="mono">{{ ev.source }}</td>
+              <td>
+                <span :class="['badge', ev.severity <= 1 ? 'badge-err' : ev.severity === 2 ? 'badge-warn' : 'badge-info']">
+                  {{ ev.severity <= 1 ? 'High' : ev.severity === 2 ? 'Medium' : 'Info' }}
+                </span>
+              </td>
+              <td>{{ ev.signature }}</td>
+              <td class="mono">{{ ev.src_ip || '-' }} → {{ ev.dst_ip || '-' }}</td>
+              <td><span class="badge badge-warn">{{ ev.action || 'alert' }}</span></td>
+            </tr>
+            <tr v-if="!filteredSecEvents.length">
+              <td colspan="6" style="color: var(--text-muted);">No security alerts recorded yet.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <Pagination :total="filteredSecEvents.length" v-model:page="evPage" v-model:page-size="evPageSize" />
     </div>
   </template>
 </template>

@@ -144,6 +144,25 @@ export interface WireGuardConfig {
   peers?: WireGuardPeer[]
 }
 
+export interface IDSConfig {
+  enabled: boolean
+  mode: 'ids' | 'ips'
+  interfaces?: string[]
+  nfqueue_num?: number
+}
+
+export interface SecurityEvent {
+  timestamp: string
+  source: string
+  severity: number
+  signature: string
+  category?: string
+  src_ip?: string
+  dst_ip?: string
+  protocol?: string
+  action?: string
+}
+
 export interface GateOSConfig {
   hostname: string
   system: SystemSettings
@@ -155,6 +174,7 @@ export interface GateOSConfig {
   dhcp_pools: DHCPPool[]
   dns?: DNSConfig
   threat_filter: ThreatFilter
+  ids?: IDSConfig
   wireguard: WireGuardConfig
 }
 

@@ -95,6 +95,8 @@ func RenderIDS(cfg *config.Config) string {
 		mode = "ids"
 	}
 	b.WriteString(fmt.Sprintf("gateos-mode: %s\n", mode))
+	b.WriteString("vars:\n  address-groups:\n    HOME_NET: \"[10.0.0.0/8,172.16.0.0/12,192.168.0.0/16]\"\n    EXTERNAL_NET: \"!$HOME_NET\"\n")
+	b.WriteString("default-rule-path: /var/lib/suricata/rules\nrule-files:\n  - suricata.rules\n")
 	if mode == "ips" {
 		nfq := cfg.IDS.NFQueueNum
 		if nfq < 0 {

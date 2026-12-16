@@ -9,6 +9,7 @@ import type {
   FeedStatus,
   FirewallLogEntry,
   GateOSConfig,
+  IDSConfig,
   ListeningPort,
   MonitorOverview,
   NetworkInterface,
@@ -17,6 +18,7 @@ import type {
   NATRule,
   RenderPreview,
   Role,
+  SecurityEvent,
   StaticRoute,
   SystemSettings,
   SystemStatusResponse,
@@ -134,6 +136,13 @@ export const api = {
     request<ThreatFilter>('/api/v1/security/filter', { method: 'PUT', body: JSON.stringify(tf) }),
   getFeeds: () => request<{ feeds: FeedStatus[] }>('/api/v1/security/feeds'),
   updateFeeds: () => request<{ feeds: FeedStatus[] }>('/api/v1/security/feeds/update', { method: 'POST' }),
+  updateIDS: (ids: IDSConfig) =>
+    request<IDSConfig>('/api/v1/security/ids', { method: 'PUT', body: JSON.stringify(ids) }),
+  updateIDSRules: () =>
+    request<{ rules: number; bytes: number; source: string; message: string }>('/api/v1/security/ids/update', {
+      method: 'POST'
+    }),
+  securityEvents: (limit = 100) => request<{ events: SecurityEvent[] }>(`/api/v1/security/events?limit=${limit}`),
 
   listDHCPLeases: () => request<{ leases: DHCPLease[] }>('/api/v1/services/dhcp/leases'),
   upsertDHCPPool: (ifaceId: string, pool: DHCPPool) =>

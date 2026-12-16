@@ -499,6 +499,23 @@ func (m *Manager) reloadLinuxServices(cfg *config.Config, netFiles []renderer.Ne
 	} else if hasSystemd {
 		_ = exec.Command("systemctl", "stop", "wg-quick@wg0").Run()
 	}
+	if cfg.IDS.Enabled {
+		if _, err := os.Stat("/etc/suricata"); err == nil {
+			if err := copyConfig("suricata.yaml", "/etc/suricata/suricata.yaml", 0644); err != nil {
+				return err
+			}
+			_ = os.MkdirAll("/var/lib/suricata/rules", 0755)
+			rulesPath := "/var/lib/suricata/rules/suricata.rules"
+			if _, err := os.Stat(rulesPath); os.IsNotExist(err) {
+				_ = os.WriteFile(rulesPath, []byte(starterSuricataRules), 0644)
+			}
+			if err := restartUnit("suricata"); err != nil {
+				return err
+			}
+		}
+	} else if hasSystemd {
+		_ = exec.Command("systemctl", "stop", "suricata").Run()
+	}
 	if hasSystemd {
 		if _, err := os.Stat("/etc/ssh/sshd_config.d"); err == nil {
 			if cfg.System.SSH.Enabled {
@@ -538,7 +555,13 @@ func ensureNetworkdOwnership() {
 		_ = os.WriteFile(ifacesPath+".gateos.bak", b, 0644)
 	}
 	loOnly := "# Managed by GateOS (systemd-networkd)\nauto lo\niface lo inet loopback\n"
-	if err := os.WriteFile(ifacesPath, []byte(loOnly), 0644); err == nil {
+	if os.WriteFile(ifacesPath, []byte(loOnly), 0644) == nil {
 		_ = exec.Command("pkill", "dhclient").Run()
 	}
 }
+
+const starterSuricataRules = `# GateOS built-in starter ransomware & intrusion rules
+alert smb any any -> $HOME_NET 445 (msg:"GATEOS-IDS Possible SMBv1 EternalBlue / Ransomware Lateral Probe"; content:"|ff|SMB"; offset:4; depth:4; sid:9000001; rev:1;)
+alert tcp $HOME_NET any -> $EXTERNAL_NET [4444,5555,6666,9001,9050] (msg:"GATEOS-IDS Suspicious Outbound C2 / Tor Port"; flow:to_server,established; sid:9000002; rev:1;)
+alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"GATEOS-IDS Executable Download Over Plain HTTP"; flow:established,to_client; content:"MZ"; offset:0; depth:2; sid:9000003; rev:1;)
+`

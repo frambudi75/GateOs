@@ -128,6 +128,7 @@ func (s *Server) Mux() http.Handler {
 	mux.HandleFunc("GET /api/v1/security/feeds", s.handleGetFeeds)
 	mux.HandleFunc("POST /api/v1/security/feeds/update", s.handleUpdateFeeds)
 	mux.HandleFunc("PUT /api/v1/security/ids", s.handleUpdateIDS)
+	mux.HandleFunc("POST /api/v1/security/ids/update", s.handleUpdateIDSRules)
 	mux.HandleFunc("GET /api/v1/security/events", s.handleSecurityEvents)
 	mux.HandleFunc("PUT /api/v1/system/settings", s.handleUpdateSystemSettings)
 	mux.HandleFunc("GET /api/v1/system/hardware", s.handleSystemHardware)

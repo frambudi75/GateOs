@@ -129,6 +129,7 @@ sudo
 openssh-server
 snmpd
 keepalived
+suricata
 isolinux
 syslinux-common
 EOF

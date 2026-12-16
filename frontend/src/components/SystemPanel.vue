@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import { api } from '../services/api'
-import type { AuditEntry, GateOSConfig, RenderPreview, Role, UserInfo } from '../types/gateos'
+import type { AuditEntry, GateOSConfig, RenderPreview, Role, SystemStatusResponse, UserInfo } from '../types/gateos'
 
 const props = defineProps<{
   cfg: GateOSConfig
@@ -19,9 +19,13 @@ const sysForm = reactive({
   ntpRaw: (props.cfg.system.ntp_servers || []).join(', '),
   snmpEnabled: props.cfg.system.snmp.enabled,
   snmpComm: props.cfg.system.snmp.community,
-  snmpCIDR: props.cfg.system.snmp.allowed_cidr || '10.10.1.0/24'
+  snmpCIDR: props.cfg.system.snmp.allowed_cidr || '10.10.1.0/24',
+  sshEnabled: props.cfg.system.ssh?.enabled ?? true,
+  sshPort: props.cfg.system.ssh?.port || 22,
+  sshPermitRoot: props.cfg.system.ssh?.permit_root ?? false
 })
 
+const sysStatus = ref<SystemStatusResponse | null>(null)
 const users = ref<UserInfo[]>([])
 const newUser = reactive({ username: '', password: '', role: 'viewer' as Role })
 const auditEntries = ref<AuditEntry[]>([])
@@ -38,6 +42,11 @@ async function saveSystem() {
         enabled: sysForm.snmpEnabled,
         community: sysForm.snmpComm,
         allowed_cidr: sysForm.snmpCIDR
+      },
+      ssh: {
+        enabled: sysForm.sshEnabled,
+        port: Number(sysForm.sshPort) || 22,
+        permit_root: sysForm.sshPermitRoot
       }
     })
     emit('notify', 'ok', 'System settings saved (staged).')
@@ -121,13 +130,40 @@ async function onImportFile(ev: Event) {
   }
 }
 
+async function loadSystemStatus() {
+  try {
+    sysStatus.value = await api.systemStatus()
+  } catch {
+    // ignore
+  }
+}
+
 onMounted(() => {
+  void loadSystemStatus()
   void loadUsers()
   void loadAudit()
 })
 </script>
 
 <template>
+  <div class="panel" v-if="sysStatus">
+    <div class="panel-head">
+      <div>
+        <h2>System &amp; Service Status</h2>
+        <p class="panel-sub">
+          GateOS v{{ sysStatus.version }} · {{ sysStatus.overview.os }}/{{ sysStatus.overview.arch }} ·
+          {{ sysStatus.overview.cpus }} CPU(s) · Uptime {{ sysStatus.overview.uptime_sec }}s
+        </p>
+      </div>
+      <button @click="loadSystemStatus">Refresh Status</button>
+    </div>
+    <div class="panel-body" style="display: flex; gap: 8px; flex-wrap: wrap;">
+      <span v-for="s in sysStatus.services" :key="s.name" :class="['badge', s.active ? 'badge-ok' : 'badge-muted']">
+        {{ s.name }}: {{ s.state }}
+      </span>
+    </div>
+  </div>
+
   <div class="panel">
     <div class="panel-head">
       <h2>System Settings &amp; Backup</h2>
@@ -143,6 +179,11 @@ onMounted(() => {
       <div class="field"><label>Hostname</label><input v-model="sysForm.hostname" :disabled="!isAdmin" /></div>
       <div class="field"><label>Timezone</label><input v-model="sysForm.timezone" :disabled="!isAdmin" /></div>
       <div class="field"><label>NTP Servers</label><input v-model="sysForm.ntpRaw" :disabled="!isAdmin" /></div>
+      <div class="field"><label>SSH Port</label><input v-model.number="sysForm.sshPort" type="number" :disabled="!isAdmin" /></div>
+      <div class="field"><label>SNMP Community</label><input v-model="sysForm.snmpComm" :disabled="!isAdmin" /></div>
+      <div class="field"><label>SNMP Allowed CIDR</label><input v-model="sysForm.snmpCIDR" :disabled="!isAdmin" /></div>
+      <label><input type="checkbox" v-model="sysForm.sshEnabled" :disabled="!isAdmin" /> SSH Enabled</label>
+      <label><input type="checkbox" v-model="sysForm.sshPermitRoot" :disabled="!isAdmin" /> SSH Allow Root</label>
       <label><input type="checkbox" v-model="sysForm.snmpEnabled" :disabled="!isAdmin" /> Enable SNMP</label>
       <button v-if="isAdmin" class="primary" @click="saveSystem">Save System</button>
     </div>

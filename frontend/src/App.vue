@@ -21,6 +21,7 @@ const overview = ref<MonitorOverview | null>(null)
 const wsConnected = ref(false)
 const prevTraffic = ref<Record<string, { rx: number; tx: number; ts: number }>>({})
 const currTrafficTs = ref(Date.now())
+const trafficHistory = ref<{ rxBps: number; txBps: number }[]>([])
 const notice = ref<{ kind: 'ok' | 'err'; msg: string } | null>(null)
 
 const loginForm = reactive({ username: '', password: '', error: '' })
@@ -75,14 +76,24 @@ function startTelemetry() {
   stopWS?.()
   stopWS = connectTelemetryWS(
     (frame) => {
+      const now = Date.now()
       if (overview.value?.interfaces?.length) {
         const snap: Record<string, { rx: number; tx: number; ts: number }> = {}
+        const dt = (now - currTrafficTs.value) / 1000
+        let totalRxBps = 0
+        let totalTxBps = 0
         for (const i of overview.value.interfaces) {
           snap[i.name] = { rx: i.rx_bytes, tx: i.tx_bytes, ts: currTrafficTs.value }
+          const nextI = frame.overview?.interfaces?.find((x) => x.name === i.name)
+          if (nextI && dt > 0) {
+            totalRxBps += Math.max(0, nextI.rx_bytes - i.rx_bytes) / dt
+            totalTxBps += Math.max(0, nextI.tx_bytes - i.tx_bytes) / dt
+          }
         }
         prevTraffic.value = snap
+        trafficHistory.value = [...trafficHistory.value.slice(-29), { rxBps: totalRxBps, txBps: totalTxBps }]
       }
-      currTrafficTs.value = Date.now()
+      currTrafficTs.value = now
       overview.value = frame.overview
       if (frame.apply_status) {
         applyStatus.value = frame.apply_status
@@ -285,6 +296,7 @@ onBeforeUnmount(() => {
             :overview="overview"
             :prev-traffic="prevTraffic"
             :curr-traffic-ts="currTrafficTs"
+            :traffic-history="trafficHistory"
             :ws-connected="wsConnected"
           />
         </template>

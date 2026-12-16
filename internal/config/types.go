@@ -122,11 +122,19 @@ type SNMPConfig struct {
 	AllowedCIDR string `json:"allowed_cidr,omitempty"`
 }
 
-// SystemSettings configures timezone, NTP, and SNMP.
+// SSHConfig configures OpenSSH server settings.
+type SSHConfig struct {
+	Enabled    bool `json:"enabled"`
+	Port       int  `json:"port,omitempty"`
+	PermitRoot bool `json:"permit_root"`
+}
+
+// SystemSettings configures timezone, NTP, SNMP, and SSH.
 type SystemSettings struct {
 	Timezone   string     `json:"timezone"`
 	NTPServers []string   `json:"ntp_servers"`
 	SNMP       SNMPConfig `json:"snmp"`
+	SSH        SSHConfig  `json:"ssh,omitempty"`
 }
 
 // WireGuardPeer represents a remote WireGuard client or site-to-site peer.
@@ -249,6 +257,11 @@ func DefaultConfig() *Config {
 				Community:   "gateos-ro",
 				Location:    "Server Room",
 				AllowedCIDR: "10.10.1.0/24",
+			},
+			SSH: SSHConfig{
+				Enabled:    true,
+				Port:       22,
+				PermitRoot: false,
 			},
 		},
 		Zones: []Zone{

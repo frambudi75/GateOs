@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"sort"
@@ -18,8 +19,9 @@ type PhysicalNIC struct {
 	Driver       string `json:"driver"`
 	OperState    string `json:"oper_state"`
 	SpeedMbps    string `json:"speed_mbps"`
-	MTU          int    `json:"mtu,omitempty"`
-	LinkDetected bool   `json:"link_detected"`
+	MTU          int      `json:"mtu,omitempty"`
+	LinkDetected bool     `json:"link_detected"`
+	IPs          []string `json:"ips,omitempty"`
 }
 
 // ScanNICs inspects sysfs (typically /sys/class/net) and returns non-loopback physical NICs.
@@ -65,6 +67,7 @@ func ScanNICs(sysfsNetPath string) ([]PhysicalNIC, error) {
 			SpeedMbps:    speed,
 			MTU:          mtu,
 			LinkDetected: linkDetected,
+			IPs:          readInterfaceIPv4s(name),
 		})
 	}
 
@@ -260,4 +263,22 @@ func readDriver(nicDir string) string {
 		return "unknown"
 	}
 	return filepath.Base(target)
+}
+
+func readInterfaceIPv4s(name string) []string {
+	ifi, err := net.InterfaceByName(name)
+	if err != nil {
+		return nil
+	}
+	addrs, err := ifi.Addrs()
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, a := range addrs {
+		if ipnet, ok := a.(*net.IPNet); ok && ipnet.IP.To4() != nil {
+			out = append(out, ipnet.String())
+		}
+	}
+	return out
 }

@@ -50,6 +50,15 @@ const routeForm = reactive({
   metric: 100
 })
 
+function liveIP(iface: NetworkInterface): string {
+  if (iface.ip_cidr) return iface.ip_cidr
+  const nic = props.nics.find(
+    (n) => (iface.mac && n.mac.toLowerCase() === iface.mac.toLowerCase()) || (iface.os_name && n.os_name === iface.os_name)
+  )
+  if (nic?.ips?.length) return `${nic.ips[0]} (${iface.mode})`
+  return '-'
+}
+
 function openEdit(iface: NetworkInterface) {
   editing.value = iface
   editForm.zone = iface.zone || ''
@@ -161,7 +170,7 @@ async function removeRoute(id: number) {
             <td class="mono">{{ iface.mac || '-' }}</td>
             <td><span class="badge badge-info">{{ iface.zone || 'none' }}</span></td>
             <td>{{ iface.mode }}</td>
-            <td class="mono">{{ iface.ip_cidr || '-' }}</td>
+            <td class="mono">{{ liveIP(iface) }}</td>
             <td class="mono">{{ iface.mtu || 1500 }}</td>
             <td v-if="isAdmin" style="display: flex; gap: 6px;">
               <button @click="openEdit(iface)">Edit</button>
@@ -331,17 +340,18 @@ async function removeRoute(id: number) {
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>OS Name</th><th>MAC</th><th>Driver</th><th>State</th><th>Speed</th></tr>
+          <tr><th>OS Name</th><th>MAC</th><th>Live IP</th><th>Driver</th><th>State</th><th>Speed</th></tr>
         </thead>
         <tbody>
           <tr v-for="n in nics" :key="n.os_name">
             <td class="mono">{{ n.os_name }}</td>
             <td class="mono">{{ n.mac }}</td>
+            <td class="mono">{{ (n.ips || []).join(', ') || '-' }}</td>
             <td class="mono">{{ n.driver }}</td>
             <td><span :class="['badge', n.link_detected ? 'badge-ok' : 'badge-muted']">{{ n.oper_state }}</span></td>
             <td class="mono">{{ n.speed_mbps }}</td>
           </tr>
-          <tr v-if="!nics.length"><td colspan="5" style="color: var(--text-muted);">No physical NICs reported.</td></tr>
+          <tr v-if="!nics.length"><td colspan="6" style="color: var(--text-muted);">No physical NICs reported.</td></tr>
         </tbody>
       </table>
     </div>

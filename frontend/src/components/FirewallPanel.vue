@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { reactive } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { api } from '../services/api'
-import type { GateOSConfig } from '../types/gateos'
+import type { GateOSConfig, ListeningPort } from '../types/gateos'
 
 const props = defineProps<{
   cfg: GateOSConfig
@@ -91,6 +91,32 @@ async function addNAT() {
     emit('notify', 'err', e.message)
   }
 }
+
+const listeningPorts = ref<ListeningPort[]>([])
+
+async function loadListeningPorts() {
+  try {
+    const res = await api.listeningPorts()
+    listeningPorts.value = res.ports || []
+  } catch {
+    // ignore
+  }
+}
+
+function usePortInDNAT(lp: ListeningPort) {
+  if (lp.protocol === 'tcp' || lp.protocol === 'udp') {
+    nat.protocol = lp.protocol
+  }
+  nat.ext_port = lp.port
+  nat.int_port = lp.port
+  if (!nat.name) {
+    nat.name = `Forward ${lp.protocol.toUpperCase()} ${lp.port}`
+  }
+}
+
+onMounted(() => {
+  void loadListeningPorts()
+})
 
 async function removeNAT(id: number) {
   try {
@@ -219,6 +245,32 @@ async function removeNAT(id: number) {
       <div class="field"><label>Internal IP</label><input v-model="nat.int_ip" /></div>
       <div class="field"><label>Internal Port</label><input v-model.number="nat.int_port" type="number" /></div>
       <button class="primary" @click="addNAT">Add DNAT</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <div>
+        <h2>System Listening Ports (Linux Host)</h2>
+        <p class="panel-sub">Active TCP/UDP sockets detected on this GateOS system.</p>
+      </div>
+      <button @click="loadListeningPorts">Refresh Ports</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Protocol</th><th>Local Address</th><th>Port</th><th v-if="isAdmin">Action</th></tr></thead>
+        <tbody>
+          <tr v-for="(lp, idx) in listeningPorts" :key="idx">
+            <td class="mono">{{ lp.protocol.toUpperCase() }}</td>
+            <td class="mono">{{ lp.local_addr }}</td>
+            <td class="mono">{{ lp.port }}</td>
+            <td v-if="isAdmin"><button class="cyan" @click="usePortInDNAT(lp)">Use in DNAT</button></td>
+          </tr>
+          <tr v-if="!listeningPorts.length">
+            <td :colspan="isAdmin ? 4 : 3" style="color: var(--text-muted);">No listening ports reported.</td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   </div>
 </template>

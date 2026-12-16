@@ -131,6 +131,7 @@ func (s *Server) Mux() http.Handler {
 	mux.HandleFunc("PUT /api/v1/system/settings", s.handleUpdateSystemSettings)
 	mux.HandleFunc("GET /api/v1/system/hardware", s.handleSystemHardware)
 	mux.HandleFunc("GET /api/v1/system/version", s.handleSystemVersion)
+	mux.HandleFunc("GET /api/v1/system/status", s.handleSystemStatus)
 	mux.HandleFunc("GET /api/v1/system/backup", s.handleBackupBundle)
 	mux.HandleFunc("POST /api/v1/system/restore", s.handleRestoreBundle)
 	mux.HandleFunc("PUT /api/v1/system/ha", s.handleUpdateHA)
@@ -139,6 +140,7 @@ func (s *Server) Mux() http.Handler {
 	mux.HandleFunc("GET /api/v1/monitor/overview", s.handleMonitorOverview)
 	mux.HandleFunc("GET /api/v1/monitor/conntrack", s.handleMonitorConntrack)
 	mux.HandleFunc("GET /api/v1/monitor/firewall-logs", s.handleMonitorFirewallLogs)
+	mux.HandleFunc("GET /api/v1/monitor/listening-ports", s.handleListeningPorts)
 	mux.HandleFunc("GET /api/v1/monitor/ws", s.handleMonitorWS)
 	mux.HandleFunc("POST /api/v1/diagnostics", s.handleDiagnostics)
 	mux.HandleFunc("PUT /api/v1/vpn/wireguard", s.handleUpdateWireGuard)
@@ -902,6 +904,20 @@ func (s *Server) handleMonitorFirewallLogs(w http.ResponseWriter, r *http.Reques
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"logs": monitor.CollectFirewallLogs(limit),
+	})
+}
+
+func (s *Server) handleListeningPorts(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ports": monitor.CollectListeningPorts(),
+	})
+}
+
+func (s *Server) handleSystemStatus(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"version":  "0.4.0",
+		"overview": monitor.Collect(),
+		"services": monitor.CollectServiceStatuses(),
 	})
 }
 

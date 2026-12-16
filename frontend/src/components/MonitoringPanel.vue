@@ -1,28 +1,57 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { api } from '../services/api'
-import type { ConntrackEntry, FirewallLogEntry, MonitorOverview } from '../types/gateos'
+import type { ConntrackEntry, FirewallLogEntry, MonitorOverview, ServiceStatus } from '../types/gateos'
 
 const props = defineProps<{
   overview: MonitorOverview | null
   prevTraffic: Record<string, { rx: number; tx: number; ts: number }>
   currTrafficTs: number
+  trafficHistory: { rxBps: number; txBps: number }[]
   wsConnected: boolean
 }>()
 
 const subTab = ref<'traffic' | 'conntrack' | 'logs'>('traffic')
 const conntrack = ref<ConntrackEntry[]>([])
 const fwLogs = ref<FirewallLogEntry[]>([])
+const services = ref<ServiceStatus[]>([])
 const filterText = ref('')
 const loading = ref(false)
 const errMsg = ref('')
 
 function formatBytes(b: number): string {
-  if (b < 1024) return `${b} B`
+  if (b < 1024) return `${Math.round(b)} B`
   if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`
   if (b < 1024 * 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(2)} MB`
   return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`
 }
+
+const maxChartBps = computed(() => {
+  let max = 1024
+  for (const pt of props.trafficHistory) {
+    if (pt.rxBps > max) max = pt.rxBps
+    if (pt.txBps > max) max = pt.txBps
+  }
+  return max
+})
+
+function buildPolyline(key: 'rxBps' | 'txBps'): string {
+  const pts = props.trafficHistory
+  if (!pts.length) return ''
+  const w = 600
+  const h = 110
+  const max = maxChartBps.value
+  return pts
+    .map((p, idx) => {
+      const x = pts.length === 1 ? w : (idx / (pts.length - 1)) * w
+      const y = h - Math.min(1, p[key] / max) * (h - 10) - 5
+      return `${x.toFixed(1)},${y.toFixed(1)}`
+    })
+    .join(' ')
+}
+
+const rxPoints = computed(() => buildPolyline('rxBps'))
+const txPoints = computed(() => buildPolyline('txBps'))
 
 function calcRate(name: string, val: number, key: 'rx' | 'tx'): string {
   const prev = props.prevTraffic[name]
@@ -91,14 +120,32 @@ function switchSub(tab: 'traffic' | 'conntrack' | 'logs') {
 
 onMounted(() => {
   void loadConntrack()
+  void api
+    .systemStatus()
+    .then((st) => {
+      services.value = st.services || []
+    })
+    .catch(() => {})
 })
 </script>
 
 <template>
+  <div class="panel" v-if="services.length">
+    <div class="panel-head">
+      <h2>System Services Health</h2>
+      <span class="panel-sub">Kernel &amp; control-plane daemons</span>
+    </div>
+    <div class="panel-body" style="display: flex; gap: 8px; flex-wrap: wrap;">
+      <span v-for="s in services" :key="s.name" :class="['badge', s.active ? 'badge-ok' : 'badge-muted']">
+        {{ s.name }}: {{ s.state }}
+      </span>
+    </div>
+  </div>
+
   <div class="panel">
     <div class="panel-head">
       <div>
-        <h2>Live Telemetry &amp; Inspection</h2>
+        <h2>Live Telemetry &amp; Throughput Graph</h2>
         <p class="panel-sub">
           Stream:
           <span :class="['badge', wsConnected ? 'badge-ok' : 'badge-warn']">
@@ -111,6 +158,24 @@ onMounted(() => {
         <button :class="{ cyan: subTab === 'conntrack' }" @click="switchSub('conntrack')">Connection Tracking</button>
         <button :class="{ cyan: subTab === 'logs' }" @click="switchSub('logs')">Firewall Event Logs</button>
       </div>
+    </div>
+
+    <div class="panel-body" v-if="subTab === 'traffic'" style="border-bottom: 1px solid var(--border);">
+      <div style="display: flex; justify-content: space-between; font-size: 11px; color: var(--text-secondary); margin-bottom: 6px;">
+        <span>
+          <span style="color: #06b6d4; font-weight: 700;">● RX</span>
+          &nbsp;&nbsp;
+          <span style="color: #3b82f6; font-weight: 700;">● TX</span>
+        </span>
+        <span class="mono">Peak scale: {{ formatBytes(maxChartBps) }}/s</span>
+      </div>
+      <svg viewBox="0 0 600 110" style="width: 100%; height: 110px; background: var(--bg-canvas); border: 1px solid var(--border); border-radius: 6px; display: block;">
+        <line x1="0" y1="28" x2="600" y2="28" stroke="#1e293b" stroke-dasharray="4 4" />
+        <line x1="0" y1="55" x2="600" y2="55" stroke="#1e293b" stroke-dasharray="4 4" />
+        <line x1="0" y1="82" x2="600" y2="82" stroke="#1e293b" stroke-dasharray="4 4" />
+        <polyline v-if="rxPoints" fill="none" stroke="#06b6d4" stroke-width="2" :points="rxPoints" />
+        <polyline v-if="txPoints" fill="none" stroke="#3b82f6" stroke-width="2" :points="txPoints" />
+      </svg>
     </div>
 
     <div v-if="errMsg" class="panel-body">

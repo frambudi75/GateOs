@@ -25,6 +25,7 @@ export interface PhysicalNIC {
   speed_mbps: string
   mtu?: number
   link_detected: boolean
+  ips?: string[]
 }
 
 export interface Zone {
@@ -115,10 +116,17 @@ export interface SNMPConfig {
   allowed_cidr?: string
 }
 
+export interface SSHConfig {
+  enabled: boolean
+  port?: number
+  permit_root: boolean
+}
+
 export interface SystemSettings {
   timezone: string
   ntp_servers: string[]
   snmp: SNMPConfig
+  ssh?: SSHConfig
 }
 
 export interface WireGuardPeer {
@@ -256,4 +264,22 @@ export interface RenderPreview {
   timesyncd_conf: string
   snmpd_conf: string
   wireguard_conf: string
+}
+
+export interface ListeningPort {
+  protocol: string
+  local_addr: string
+  port: number
+}
+
+export interface ServiceStatus {
+  name: string
+  active: boolean
+  state: string
+}
+
+export interface SystemStatusResponse {
+  version: string
+  overview: MonitorOverview
+  services: ServiceStatus[]
 }

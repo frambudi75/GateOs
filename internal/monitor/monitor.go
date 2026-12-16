@@ -361,3 +361,109 @@ func ParseSuricataEveLines(lines []string, limit int) []SecurityEvent {
 	}
 	return out
 }
+
+// ListeningPort represents a local TCP or UDP listening socket on the host.
+type ListeningPort struct {
+	Protocol  string `json:"protocol"`
+	LocalAddr string `json:"local_addr"`
+	Port      int    `json:"port"`
+}
+
+// ServiceStatus describes the systemd state of a core GateOS service.
+type ServiceStatus struct {
+	Name   string `json:"name"`
+	Active bool   `json:"active"`
+	State  string `json:"state"`
+}
+
+// CollectListeningPorts reads active TCP/UDP listening ports on Linux from /proc/net.
+func CollectListeningPorts() []ListeningPort {
+	if runtime.GOOS != "linux" {
+		return []ListeningPort{}
+	}
+	var ports []ListeningPort
+	ports = append(ports, parseProcNetSockets("/proc/net/tcp", "tcp", true)...)
+	ports = append(ports, parseProcNetSockets("/proc/net/udp", "udp", false)...)
+	if ports == nil {
+		return []ListeningPort{}
+	}
+	return ports
+}
+
+func parseProcNetSockets(path, proto string, listenOnly bool) []ListeningPort {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+
+	seen := make(map[string]bool)
+	var out []ListeningPort
+	scanner := bufio.NewScanner(f)
+	lineNum := 0
+	for scanner.Scan() {
+		lineNum++
+		if lineNum == 1 {
+			continue
+		}
+		fields := strings.Fields(scanner.Text())
+		if len(fields) < 4 {
+			continue
+		}
+		if listenOnly && fields[3] != "0A" {
+			continue
+		}
+		parts := strings.Split(fields[1], ":")
+		if len(parts) != 2 {
+			continue
+		}
+		port64, err := strconv.ParseInt(parts[1], 16, 32)
+		if err != nil || port64 <= 0 {
+			continue
+		}
+		ipHex := parts[0]
+		ipStr := "0.0.0.0"
+		if len(ipHex) == 8 {
+			if b, err := strconv.ParseUint(ipHex, 16, 32); err == nil {
+				ipStr = strconv.Itoa(int(b&0xff)) + "." +
+					strconv.Itoa(int((b>>8)&0xff)) + "." +
+					strconv.Itoa(int((b>>16)&0xff)) + "." +
+					strconv.Itoa(int((b>>24)&0xff))
+			}
+		}
+		key := proto + ":" + ipStr + ":" + strconv.Itoa(int(port64))
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, ListeningPort{
+			Protocol:  proto,
+			LocalAddr: ipStr,
+			Port:      int(port64),
+		})
+	}
+	return out
+}
+
+// CollectServiceStatuses checks systemd unit states for core GateOS services on Linux.
+func CollectServiceStatuses() []ServiceStatus {
+	units := []string{"gateosd", "nftables", "systemd-networkd", "dnsmasq", "ssh", "snmpd", "wg-quick@wg0"}
+	out := make([]ServiceStatus, 0, len(units))
+	for _, u := range units {
+		state := "inactive"
+		if runtime.GOOS == "linux" {
+			b, err := exec.Command("systemctl", "is-active", u).Output()
+			if s := strings.TrimSpace(string(b)); s != "" {
+				state = s
+			} else if err != nil {
+				state = "inactive"
+			}
+		}
+		out = append(out, ServiceStatus{
+			Name:   u,
+			Active: state == "active",
+			State:  state,
+		})
+	}
+	return out
+}

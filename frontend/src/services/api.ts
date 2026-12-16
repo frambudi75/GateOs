@@ -8,6 +8,7 @@ import type {
   FeedStatus,
   FirewallLogEntry,
   GateOSConfig,
+  ListeningPort,
   MonitorOverview,
   NetworkInterface,
   PhysicalNIC,
@@ -17,6 +18,7 @@ import type {
   Role,
   StaticRoute,
   SystemSettings,
+  SystemStatusResponse,
   TelemetryFrame,
   ThreatFilter,
   UserInfo,
@@ -182,6 +184,8 @@ export const api = {
     request<{ connections: ConntrackEntry[] }>(`/api/v1/monitor/conntrack?limit=${limit}`),
   monitorFirewallLogs: (limit = 100) =>
     request<{ logs: FirewallLogEntry[] }>(`/api/v1/monitor/firewall-logs?limit=${limit}`),
+  listeningPorts: () => request<{ ports: ListeningPort[] }>('/api/v1/monitor/listening-ports'),
+  systemStatus: () => request<SystemStatusResponse>('/api/v1/system/status'),
   runDiagnostics: (type: 'ping' | 'dns', target: string) =>
     request<{ output: string }>('/api/v1/diagnostics', {
       method: 'POST',

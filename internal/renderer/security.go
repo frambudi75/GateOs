@@ -94,8 +94,9 @@ func RenderIDS(cfg *config.Config) string {
 	if mode == "" {
 		mode = "ids"
 	}
-	b.WriteString(fmt.Sprintf("gateos-mode: %s\n", mode))
+	b.WriteString(fmt.Sprintf("# gateos-mode: %s\n", mode))
 	b.WriteString("vars:\n  address-groups:\n    HOME_NET: \"[10.0.0.0/8,172.16.0.0/12,192.168.0.0/16]\"\n    EXTERNAL_NET: \"!$HOME_NET\"\n")
+	b.WriteString("default-log-dir: /var/log/suricata\n")
 	b.WriteString("default-rule-path: /var/lib/suricata/rules\nrule-files:\n  - suricata.rules\n")
 	if mode == "ips" {
 		nfq := cfg.IDS.NFQueueNum
@@ -114,15 +115,23 @@ func RenderIDS(cfg *config.Config) string {
 				}
 			}
 		}
-		for _, id := range ifaces {
+		if len(ifaces) == 0 {
+			for _, iface := range cfg.Interfaces {
+				if iface.Mode != config.ModeDisabled {
+					ifaces = append(ifaces, iface.ID)
+					break
+				}
+			}
+		}
+		for i, id := range ifaces {
 			osName := ifaceOSName[id]
 			if osName == "" {
 				osName = id
 			}
-			b.WriteString(fmt.Sprintf("  - interface: %s\n    cluster-type: cluster_flow\n", stripControl(osName)))
+			b.WriteString(fmt.Sprintf("  - interface: %s\n    cluster-id: %d\n    cluster-type: cluster_flow\n    defrag: yes\n", stripControl(osName), 99+i))
 		}
 	}
-	b.WriteString("outputs:\n  - eve-log:\n      enabled: yes\n      filetype: regular\n      filename: /var/log/suricata/eve.json\n      types:\n        - alert\n")
+	b.WriteString("outputs:\n  - eve-log:\n      enabled: yes\n      filetype: regular\n      filename: eve.json\n      types:\n        - alert\n")
 	return b.String()
 }
 

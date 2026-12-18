@@ -504,10 +504,21 @@ func (m *Manager) reloadLinuxServices(cfg *config.Config, netFiles []renderer.Ne
 			if err := copyConfig("suricata.yaml", "/etc/suricata/suricata.yaml", 0644); err != nil {
 				return err
 			}
+			_ = os.MkdirAll("/var/log/suricata", 0755)
 			_ = os.MkdirAll("/var/lib/suricata/rules", 0755)
 			rulesPath := "/var/lib/suricata/rules/suricata.rules"
 			if _, err := os.Stat(rulesPath); os.IsNotExist(err) {
 				_ = os.WriteFile(rulesPath, []byte(starterSuricataRules), 0644)
+			}
+			if hasSystemd {
+				if err := configureSuricataSystemd(cfg); err != nil {
+					return err
+				}
+			}
+			if _, err := exec.LookPath("suricata"); err == nil {
+				if out, err := exec.Command("suricata", "-T", "-c", "/etc/suricata/suricata.yaml").CombinedOutput(); err != nil {
+					return fmt.Errorf("suricata config test failed: %v (%s)", err, strings.TrimSpace(string(out)))
+				}
 			}
 			if err := restartUnit("suricata"); err != nil {
 				return err
@@ -560,8 +571,29 @@ func ensureNetworkdOwnership() {
 	}
 }
 
+// configureSuricataSystemd aligns Debian's suricata.service CLI flags with IPS (nfqueue) vs IDS (af-packet).
+func configureSuricataSystemd(cfg *config.Config) error {
+	dropInDir := "/etc/systemd/system/suricata.service.d"
+	if err := os.MkdirAll(dropInDir, 0755); err != nil {
+		return err
+	}
+	flag := "--af-packet"
+	if strings.EqualFold(cfg.IDS.Mode, "ips") {
+		nfq := cfg.IDS.NFQueueNum
+		if nfq < 0 {
+			nfq = 0
+		}
+		flag = fmt.Sprintf("-q %d", nfq)
+	}
+	unit := fmt.Sprintf("[Service]\nExecStart=\nExecStart=/usr/bin/suricata -D %s -c /etc/suricata/suricata.yaml --pidfile /run/suricata.pid\n", flag)
+	if err := os.WriteFile(filepath.Join(dropInDir, "gateos.conf"), []byte(unit), 0644); err != nil {
+		return err
+	}
+	return exec.Command("systemctl", "daemon-reload").Run()
+}
+
 const starterSuricataRules = `# GateOS built-in starter ransomware & intrusion rules
-alert smb any any -> $HOME_NET 445 (msg:"GATEOS-IDS Possible SMBv1 EternalBlue / Ransomware Lateral Probe"; content:"|ff|SMB"; offset:4; depth:4; sid:9000001; rev:1;)
+alert tcp any any -> $HOME_NET 445 (msg:"GATEOS-IDS Possible SMBv1 EternalBlue / Ransomware Lateral Probe"; content:"|ff|SMB"; offset:4; depth:4; sid:9000001; rev:1;)
 alert tcp $HOME_NET any -> $EXTERNAL_NET [4444,5555,6666,9001,9050] (msg:"GATEOS-IDS Suspicious Outbound C2 / Tor Port"; flow:to_server,established; sid:9000002; rev:1;)
 alert http $HOME_NET any -> $EXTERNAL_NET any (msg:"GATEOS-IDS Executable Download Over Plain HTTP"; flow:established,to_client; content:"MZ"; offset:0; depth:2; sid:9000003; rev:1;)
 `

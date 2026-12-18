@@ -76,7 +76,7 @@ func NewUpdater(feedsDir string, sources []Source) *Updater {
 	}
 	return &Updater{
 		feedsDir: feedsDir,
-		client:   &http.Client{Timeout: 30 * time.Second},
+		client:   &http.Client{Timeout: 3 * time.Minute},
 		sources:  sources,
 	}
 }

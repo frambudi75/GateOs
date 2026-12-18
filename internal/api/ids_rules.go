@@ -20,7 +20,7 @@ func (s *Server) handleUpdateIDSRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	client := &http.Client{Timeout: 45 * time.Second}
+	client := &http.Client{Timeout: 3 * time.Minute}
 	req, err := http.NewRequest(http.MethodGet, emergingThreatsURL, nil)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})

@@ -64,7 +64,7 @@ ensure_go() {
     GO_BIN="${go_tmp}/go/bin/go"
 }
 
-if [ ! -f "$ROOT_DIR/internal/web/dist/index.html" ] && command -v npm >/dev/null 2>&1; then
+if [ ! -d "$ROOT_DIR/internal/web/dist/assets" ] && command -v npm >/dev/null 2>&1; then
     echo "Building Vue 3 + TypeScript Web UI..."
     (cd "$ROOT_DIR/frontend" && npm ci && npm run build)
 fi
